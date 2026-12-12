@@ -1,0 +1,122 @@
+name: Prod Deployment
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+env:
+  DEPLOYMENT: production
+  TF_VAR_environment: prod
+  TF_BACKEND_BUCKET: ${{ vars.TF_BACKEND_BUCKET }}
+  TF_BACKEND_KEY: ${{ vars.TF_BACKEND_KEY }}
+  TF_BACKEND_REGION: ${{ vars.AWS_REGION }}
+  TF_VAR_region: ${{ vars.AWS_REGION }}
+  TF_VAR_availability_zone: ${{ secrets.AVAILABILITY_ZONE }}
+  TF_VAR_owner: ${{ secrets.OWNER }}
+  TF_VAR_application_name: ${{ vars.APPLICATION_NAME }}
+  TF_VAR_domain: ${{ vars.DOMAIN }}
+  TF_VAR_ecr_repository_name: ${{ vars.ECR_REPO_NAME }}
+
+permissions:
+  id-token: write # Required for OIDC
+  contents: read
+
+jobs:
+  publish-images:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            context: ./modules/web_api
+          - name: sqs-handler
+            context: ./modules/sqs_consumer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate ECR publishing configuration
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          ECR_REPO_NAME: ${{ vars.ECR_REPO_NAME }}
+          AWS_ECR_PUSH_ROLE_ARN: ${{ vars.AWS_ECR_PUSH_ROLE_ARN }}
+        run: |
+          : "${AWS_REGION:?AWS_REGION is required}"
+          : "${ECR_REPO_NAME:?ECR_REPO_NAME is required}"
+          : "${AWS_ECR_PUSH_ROLE_ARN:?AWS_ECR_PUSH_ROLE_ARN is required}"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ECR_PUSH_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v4
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64
+          provenance: false
+          push: true
+          tags: ${{ steps.ecr.outputs.registry }}/${{ matrix.name }}-${{ vars.ECR_REPO_NAME }}:sha-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+      - name: Record image digest
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ matrix.name }}-${{ vars.ECR_REPO_NAME }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: printf '%s@%s\n' "$IMAGE" "$DIGEST" >> "$GITHUB_STEP_SUMMARY"
+
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      status: ${{ steps.plan.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.15.8
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: us-east-1
+      - id: plan
+        shell: bash
+        run: |
+          status=0
+          scripts/terraform-plan.sh "$RUNNER_TEMP/production.tfplan" || status=$?
+          if [[ "$status" != 0 && "$status" != 2 ]]; then exit "$status"; fi
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-plan
+          path: ${{ runner.temp }}/production.tfplan
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    needs: plan
+    runs-on: ubuntu-24.04
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.15.8
+          terraform_wrapper: false
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+      - uses: actions/download-artifact@v4
+        with:
+          name: production-plan
+          path: ${{ runner.temp }}
+      - run: scripts/terraform-apply.sh "$RUNNER_TEMP/production.tfplan" '${{ needs.plan.outputs.status }}' --approved

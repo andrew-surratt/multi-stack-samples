@@ -1,0 +1,62 @@
+data "aws_caller_identity" "current" {}
+
+data "aws_region" "current" {}
+
+output "aws_account_id" {
+  description = "AWS account containing the application deployment"
+  value       = data.aws_caller_identity.current.account_id
+}
+
+output "aws_region" {
+  description = "AWS region containing the application deployment"
+  value       = data.aws_region.current.name
+}
+
+output "api_url" {
+  description = "URL of the Web API"
+  value       = module.web_api.api_url
+}
+
+output "network_vpc_id" {
+  value = module.network.vpc_id
+}
+
+output "network_vpc_name" {
+  value = module.network.vpc_name
+}
+
+output "network_vpc_cidr" {
+  value = module.network.vpc_cidr
+}
+
+output "network_internet_gateway_id" {
+  value = module.network.internet_gateway_id
+}
+
+output "network_public_subnet_ids" {
+  value = module.network.public_subnet_ids
+}
+
+output "network_public_subnet_cidrs" {
+  value = module.network.public_subnet_cidrs
+}
+
+output "network_private_subnet_ids" {
+  value = module.network.private_subnet_ids
+}
+
+output "network_private_subnet_cidrs" {
+  value = module.network.private_subnet_cidrs
+}
+
+output "network_availability_zones" {
+  value = module.network.availability_zones
+}
+
+output "network_public_route_table_ids" {
+  value = module.network.public_route_table_ids
+}
+
+output "network_private_route_table_ids" {
+  value = module.network.private_route_table_ids
+}

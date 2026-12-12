@@ -1,0 +1,9 @@
+services:
+  app:
+    image: web-api-nest
+    build:
+      context: .
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: 3001
