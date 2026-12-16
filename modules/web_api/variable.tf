@@ -84,6 +84,16 @@ variable "ecr_image_url" {
   type        = string
 }
 
+variable "events_table_name" {
+  description = "Name of the shared DynamoDB events table"
+  type        = string
+}
+
+variable "events_table_arn" {
+  description = "ARN of the shared DynamoDB events table"
+  type        = string
+}
+
 variable "cache_policy_id" {
   description = "Cloudfront Cache Policy ID"
   type        = string

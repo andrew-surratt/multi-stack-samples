@@ -202,6 +202,12 @@ module "ecs_service" {
       environment = [{
         name  = "PORT"
         value = local.container_port
+        }, {
+        name  = "EVENTS_TABLE_NAME"
+        value = var.events_table_name
+        }, {
+        name  = "AWS_REGION"
+        value = var.region
       }]
 
       portMappings = [
@@ -213,6 +219,29 @@ module "ecs_service" {
       ]
     }
   }
+}
+
+resource "aws_iam_role_policy" "events_table" {
+  name = "web-api-events-${var.application_name}-${var.environment}"
+  role = module.ecs_service.tasks_iam_role_name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "dynamodb:BatchGetItem",
+        "dynamodb:BatchWriteItem",
+        "dynamodb:DeleteItem",
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:Query",
+        "dynamodb:Scan",
+        "dynamodb:UpdateItem"
+      ]
+      Resource = var.events_table_arn
+    }]
+  })
 }
 
 resource "aws_security_group" "vpc_endpoints" {

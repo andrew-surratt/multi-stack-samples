@@ -123,8 +123,8 @@ resource "aws_sns_topic" "app_updates" {
   display_name = "App Updates"
 
   sqs_success_feedback_sample_rate = 100
-  sqs_success_feedback_role_arn = aws_iam_role.sns_success.arn
-  sqs_failure_feedback_role_arn = aws_iam_role.sns_fail.arn
+  sqs_success_feedback_role_arn    = aws_iam_role.sns_success.arn
+  sqs_failure_feedback_role_arn    = aws_iam_role.sns_fail.arn
 }
 
 resource "aws_sqs_queue" "app_updates_queue" {
@@ -203,6 +203,20 @@ resource "aws_iam_role_policy" "lambda_sqs_policy" {
       {
         Effect = "Allow"
         Action = [
+          "dynamodb:BatchGetItem",
+          "dynamodb:BatchWriteItem",
+          "dynamodb:DeleteItem",
+          "dynamodb:GetItem",
+          "dynamodb:PutItem",
+          "dynamodb:Query",
+          "dynamodb:Scan",
+          "dynamodb:UpdateItem"
+        ]
+        Resource = var.events_table_arn
+      },
+      {
+        Effect = "Allow"
+        Action = [
           "logs:CreateLogGroup",
           "logs:CreateLogStream",
           "logs:PutLogEvents"
@@ -219,6 +233,12 @@ resource "aws_lambda_function" "sqs_handler" {
 
   package_type = "Image"
   image_uri    = var.ecr_image_url
+
+  environment {
+    variables = {
+      EVENTS_TABLE_NAME = var.events_table_name
+    }
+  }
 }
 
 resource "aws_lambda_event_source_mapping" "sqs_to_lambda" {

@@ -39,6 +39,7 @@ override.tf.json
 terraform.rc
 
 logs/
+.venv/
 
 *.env
 !example.env

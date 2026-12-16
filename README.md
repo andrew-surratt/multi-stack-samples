@@ -6,7 +6,23 @@ Samples of multiple application stacks, with varying design patterns organized i
 - The Terraform root configures the AWS network and the web API in `main.tf` and `modules/`.
 - `modules/bootstrap_state/` creates the remote state bucket; `modules/bootstrap_resources/` manages the resource group and ECR repositories with remote state.
 - `modules/web_api/` and `modules/sqs_consumer/` contain the application image build contexts.
+- The SQS consumer's `uuid6` dependency is managed by `uv` in `modules/sqs_consumer/pyproject.toml` and `uv.lock`, and installed in its Lambda image at build time.
+- `modules/dynamodb/` provides the shared DynamoDB events table used by both workloads.
 - `scripts/` contains Terraform lifecycle, image publishing, and live-test scripts.
+
+## Shared DynamoDB events table
+
+The application root creates one on-demand DynamoDB table named `events` through `modules/dynamodb/`. Its string partition key is `type` and its string sort key is `id`; every item must provide both. The `web_api` ECS task and `sqs_consumer` Lambda both receive the table name through `EVENTS_TABLE_NAME` and have table-scoped IAM permissions for DynamoDB read/write operations.
+
+The module also supports an optional sort key and DynamoDB streams for other callers; it outputs the table name, ID, ARN, and stream metadata.
+
+## Events API
+
+The web API accepts messages at `POST /events` as a JSON array, for example `[ {"message": "hello"} ]`. Each message is stored in the shared DynamoDB table as a `web_api` item with a UUIDv7 `id` and the supplied `message`.
+
+`GET /events?after=<epoch-milliseconds>` returns an array of all table items, including SQS consumer events, whose UUIDv7 timestamp is strictly later than the supplied millisecond timestamp. The API paginates DynamoDB scans and returns results in chronological order.
+
+Interactive API documentation is available at `/api`, with the OpenAPI JSON document at `/api-json`.
 
 ## Prerequisites
 

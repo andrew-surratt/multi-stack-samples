@@ -9,6 +9,17 @@ module "network" {
   application_name = var.APPLICATION_NAME
 }
 
+module "events_table" {
+  source     = "./modules/dynamodb"
+  table_name = "events"
+  hash_key   = "type"
+  range_key  = "id"
+  attributes = [
+    { name = "type", type = "S" },
+    { name = "id", type = "S" }
+  ]
+}
+
 module "alb" {
   count  = var.ENABLE_EPHEMERAL ? 1 : 0
   source = "./modules/alb"
@@ -56,6 +67,8 @@ module "web_api" {
   alb_dns_name             = module.alb[0].dns_name
   alb_zone_id              = module.alb[0].zone_id
   ecs_cluster_arn          = module.ecs_cluster[0].cluster_arn
+  events_table_name        = module.events_table.table_name
+  events_table_arn         = module.events_table.table_arn
   cache_policy_id          = local.cf_caching_disabled_policy_id
   origin_request_policy_id = local.cf_origin_allviewer_policy_id
   depends_on               = [module.network]
@@ -66,11 +79,13 @@ data "aws_ecr_repository" "sqs_handler" {
 }
 
 module "sqs_consumer" {
-  count                    = var.ENABLE_EPHEMERAL ? 1 : 0
-  source           = "./modules/sqs_consumer"
-  environment      = var.ENVIRONMENT
-  application_name = var.APPLICATION_NAME
-  region           = var.REGION
-  ecr_image_url    = "${data.aws_ecr_repository.sqs_handler.repository_url}:${var.ECR_IMAGE_TAG}"
-  depends_on       = [module.network]
+  count             = var.ENABLE_EPHEMERAL ? 1 : 0
+  source            = "./modules/sqs_consumer"
+  environment       = var.ENVIRONMENT
+  application_name  = var.APPLICATION_NAME
+  region            = var.REGION
+  ecr_image_url     = "${data.aws_ecr_repository.sqs_handler.repository_url}:${var.ECR_IMAGE_TAG}"
+  events_table_name = module.events_table.table_name
+  events_table_arn  = module.events_table.table_arn
+  depends_on        = [module.network]
 }
