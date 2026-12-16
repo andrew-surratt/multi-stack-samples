@@ -1,36 +1,52 @@
-variable "application_name" {
+variable "APPLICATION_NAME" {
   description = "Application Name"
-  type = string
-  default = "management-platform"
+  type        = string
+  default     = "management-platform"
 }
 
-variable "region" {
+variable "REGION" {
   description = "AWS Region"
-  type = string
+  type        = string
 }
 
-variable "environment" {
+variable "ENVIRONMENT" {
   description = "Environment"
-  type = string
+  type        = string
 }
 
-variable "owner" {
+variable "OWNER" {
   description = "Owner"
-  type = string
+  type        = string
 }
 
-variable "private" {
-  description = "Whether the resources should be created in the private subnet"
-  type = bool
-  default = true
+variable "PRIVATE" {
+  description = "Set to true to place resources in private subnets when possible (recommended); false to use public subnets (for development or testing)"
+  type        = bool
+  default     = true
 }
 
-variable "domain" {
+variable "ENABLE_EPHEMERAL" {
+  description = "Set to true to spin up ephemeral resources; false to tear them down"
+  type        = bool
+  default     = true
+}
+
+variable "DOMAIN" {
   description = "Domain name"
-  type = string
+  type        = string
 }
 
-variable "ecr_repository_name" {
+variable "ECR_REPOSITORY_NAME" {
   description = "ECR Repository Name"
-  type = string
+  type        = string
+}
+
+variable "ECR_IMAGE_TAG" {
+  description = "Tag of the web API image to deploy"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$", var.ECR_IMAGE_TAG))
+    error_message = "ECR_IMAGE_TAG must be a valid Docker image tag."
+  }
 }

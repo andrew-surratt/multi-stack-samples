@@ -8,16 +8,16 @@ on:
 
 env:
   DEPLOYMENT: production
-  TF_VAR_environment: prod
+  TF_VAR_ENVIRONMENT: prod
   TF_BACKEND_BUCKET: ${{ vars.TF_BACKEND_BUCKET }}
   TF_BACKEND_KEY: ${{ vars.TF_BACKEND_KEY }}
   TF_BACKEND_REGION: ${{ vars.AWS_REGION }}
-  TF_VAR_region: ${{ vars.AWS_REGION }}
+  TF_VAR_REGION: ${{ vars.AWS_REGION }}
   TF_VAR_availability_zone: ${{ secrets.AVAILABILITY_ZONE }}
-  TF_VAR_owner: ${{ secrets.OWNER }}
-  TF_VAR_application_name: ${{ vars.APPLICATION_NAME }}
-  TF_VAR_domain: ${{ vars.DOMAIN }}
-  TF_VAR_ecr_repository_name: ${{ vars.ECR_REPO_NAME }}
+  TF_VAR_OWNER: ${{ secrets.OWNER }}
+  TF_VAR_APPLICATION_NAME: ${{ vars.APPLICATION_NAME }}
+  TF_VAR_DOMAIN: ${{ vars.DOMAIN }}
+  TF_VAR_ECR_REPOSITORY_NAME: ${{ vars.ECR_REPO_NAME }}
 
 permissions:
   id-token: write # Required for OIDC

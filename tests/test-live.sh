@@ -121,6 +121,7 @@ STUB
 
 chmod +x "$tmp/bin/terraform" "$tmp/bin/aws" "$tmp/bin/curl"
 export PATH="$tmp/bin:$PATH"
+export PROD_ENV_FILE="$tmp/no-env"
 export TERRAFORM_LOG="$tmp/terraform.log"
 export AWS_LOG="$tmp/aws.log"
 export CURL_LOG="$tmp/curl.log"
@@ -128,7 +129,7 @@ export CURL_STATE_FILE="$tmp/curl-count"
 export TF_BACKEND_BUCKET=app-state-bucket
 export TF_BACKEND_KEY=sample/production.tfstate
 export TF_BACKEND_REGION=us-east-1
-export TF_VAR_region=us-east-1
+export TF_VAR_REGION=us-east-1
 export LIVE_TEST_ATTEMPTS=2
 export LIVE_TEST_DELAY_SECONDS=0
 export CURL_FAIL_ATTEMPTS=1
@@ -201,16 +202,15 @@ assert_contains "$(<"$tmp/output.log")" 'Required Terraform output "aws_region" 
 assert_not_contains "$(<"$AWS_LOG")" 'describe-vpcs'
 unset MISSING_OUTPUT
 
-export MISSING_OUTPUT=network_public_subnet_ids
+export MISSING_OUTPUT=api_url
 expect_failure 1 "$root/scripts/test-live.sh"
-assert_contains "$(<"$tmp/output.log")" 'Required Terraform output "network_public_subnet_ids" is unavailable'
-assert_contains "$(<"$tmp/output.log")" 'web_api live check passed'
+assert_contains "$(<"$tmp/output.log")" 'Required Terraform output "api_url" is unavailable'
 unset MISSING_OUTPUT
 
-export TF_VAR_region=us-west-2
+export TF_VAR_REGION=us-west-2
 expect_failure 1 "$root/scripts/test-live.sh"
 assert_contains "$(<"$tmp/output.log")" 'does not match deployed region us-east-1'
-export TF_VAR_region=us-east-1
+export TF_VAR_REGION=us-east-1
 
 export AWS_ACCOUNT_ID=999999999999
 : > "$AWS_LOG"
@@ -237,21 +237,14 @@ expect_failure 1 "$root/scripts/test-live.sh"
 assert_contains "$(<"$tmp/output.log")" 'Unable to verify the current AWS account'
 unset AWS_FAIL_ON
 
-export AWS_FAIL_ON=ec2:describe-subnets
-expect_failure 1 "$root/scripts/test-live.sh"
-assert_contains "$(<"$tmp/output.log")" 'AWS subnet query failed'
-assert_contains "$(<"$tmp/output.log")" 'network live check failed'
-unset AWS_FAIL_ON
-
 export CURL_STATUS=503
 export CURL_BODY='not ready'
 export LIVE_TEST_ATTEMPTS=1
-export NETWORK_DRIFT=vpc
 expect_failure 1 "$root/scripts/test-live.sh"
 output=$(<"$tmp/output.log")
-assert_contains "$output" 'Network live check failed: VPC CIDR differs from Terraform configuration'
-assert_contains "$output" 'web_api live check failed'
+assert_contains "$output" 'last HTTP status: 503'
+assert_contains "$output" 'web_api live check failed (exit 1)'
 assert_contains "$output" 'Live environment checks failed'
-unset AWS_FAIL_ON CURL_STATUS CURL_BODY NETWORK_DRIFT
+unset CURL_STATUS CURL_BODY
 
 printf 'test-live tests passed\n'

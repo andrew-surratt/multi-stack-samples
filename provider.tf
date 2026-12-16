@@ -1,11 +1,11 @@
 provider "aws" {
-  region = var.region
+  region = var.REGION
 
   default_tags {
     tags = {
-      Application = "${var.application_name}-${var.environment}"
-      Environment = var.environment
-      Owner       = var.owner
+      Application = "${var.APPLICATION_NAME}-${var.ENVIRONMENT}"
+      Environment = var.ENVIRONMENT
+      Owner       = var.OWNER
     }
   }
 }

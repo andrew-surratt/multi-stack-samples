@@ -4,8 +4,8 @@ Samples of multiple application stacks, with varying design patterns organized i
 ## Repository layout
 
 - The Terraform root configures the AWS network and the web API in `main.tf` and `modules/`.
-- `modules/bootstrap/` contains separate resources for a resource group, a state bucket, and the API and SQS-handler ECR repositories.
-- `modules/web_api/` is a NestJS application and its Docker build context.
+- `modules/bootstrap_state/` creates the remote state bucket; `modules/bootstrap_resources/` manages the resource group and ECR repositories with remote state.
+- `modules/web_api/` and `modules/sqs_consumer/` contain the application image build contexts.
 - `scripts/` contains Terraform lifecycle, image publishing, and live-test scripts.
 
 ## Prerequisites
@@ -13,62 +13,53 @@ Samples of multiple application stacks, with varying design patterns organized i
 - Terraform `~> 1.15.8` and AWS CLI for infrastructure and live checks.
 - AWS credentials with access to the configured backend and permissions required by the operations you run. The application AWS provider uses the normal AWS credential chain.
 - Node.js 20 and npm for local API development and tests.
-- Docker with Buildx and ECR push permissions to publish the API image.
+- Docker with Buildx, ECR push permissions, and SSM parameter write access to publish both images and record their tags.
 - `curl` for the live API check.
 
 ## Configure
 
-The scripts and Terraform read configuration from exported environment variables. Copy `example.env` to a private `.env`, replace the example values, and source the trusted shell-compatible file in the shell where you will run Terraform:
+The application Terraform root uses uppercase variable names, supplied through matching `TF_VAR_*` environment variables. Copy `example.env` to a private `.prod.env` and replace the example values. The scripts automatically source this trusted shell-compatible file when it exists; set `PROD_ENV_FILE` to use a different file:
 
 ```bash
-cp example.env prod.env
-# Edit .env with your values.
-set -a
-source prod.env
-set +a
+cp example.env .prod.env
+# Edit .prod.env with your values.
 ```
 
-Sourcing a `.env` file executes it as shell code; only source files you trust. Keep `.env` and Terraform state out of version control.
+Sourcing `.prod.env` executes it as shell code; only source files you trust. Keep `.prod.env` and Terraform state out of version control.
+
+## Bootstrap and ECR repositories
+
+The application root looks up existing ECR repositories named `api-${TF_VAR_ECR_REPOSITORY_NAME}` and `sqs-handler-${TF_VAR_ECR_REPOSITORY_NAME}`. First, to create the S3 bucket named by `TF_BACKEND_BUCKET`, then create the repositories, their lifecycle policies, and a resource group, run:
+
+```sh
+bash ./scripts/bootstrap-terraform.sh
+```
+
+Only the state-bucket resources remain in local state at `modules/bootstrap_state/terraform.tfstate`; the other bootstrap resources use the remote bucket at the object key `${TF_BACKEND_KEY}.bootstrap`, separate from the application state key. The bucket root must be run first because it creates the backend used by the resources root. The bootstrap AWS provider explicitly selects the AWS CLI profile `deployment`; configure that profile before using it (for example, `aws configure --profile deployment`).
+
+If the local `bootstrap_state` state is missing or has lost resource entries, the script checks AWS and imports the existing state bucket, versioning, encryption, and public-access configuration before applying. Missing bucket settings are left for Terraform to create; AWS lookup errors stop the script rather than risking duplicate resources. Recovery applies only to `bootstrap_state`; it does not recover the remote `bootstrap_resources` state, so preserve and migrate that state when upgrading an existing deployment.
+
+## Publish the images
+
+The local publishing script reads `TF_VAR_REGION`, `TF_VAR_ENVIRONMENT`, and `TF_VAR_ECR_REPOSITORY_NAME` from the configured `.prod.env`, so only `TAG` needs to be supplied for each run. Both ECR repositories must exist, and AWS CLI credentials must be authorized to push images and update SSM parameters; Docker Buildx is also required. The script builds and pushes the API and SQS consumer images from `modules/web_api/` and `modules/sqs_consumer/`, using the same `TAG` for both. ECR repositories are configured with immutable tags, so choose a new valid tag for every push. The script writes the tag to `/web_api/${TF_VAR_ENVIRONMENT}/ecr_tag` and `/sqs_consumer/${TF_VAR_ENVIRONMENT}/ecr_tag` in `TF_VAR_REGION` after both images have been pushed.
+
+```bash
+TAG="local-$(date +%Y%m%d%H%M%S)-$$" ./scripts/publish-images.sh
+```
+
+The plan, apply, and destroy scripts read the image tags from the environment-specific SSM parameters; they do not require `TAG`. Planning records both tags beside the saved plan, and apply reloads them and refuses a mismatch, so create a new plan if either parameter changes after planning. The deployment identity needs `ssm:GetParameter` in addition to the publish identity's `ssm:PutParameter` permission.
 
 ## Application infrastructure
 
-The application scripts are in `scripts/`. The plan script initializes the configured backend, validates the configuration, writes a saved plan, and prints it. Use a new plan filename: `plan-terraform.sh` removes an existing file at its target path before planning. Terraform's detailed exit code is `0` for no changes, `2` for changes, and another value for an error.
+The application scripts are in `scripts/`. Before planning, publish both images as described above; the plan script reads their tags from SSM, initializes the configured backend, validates the configuration, writes a saved plan, and prints it.
 
 ```bash
-plan_file="production-$(date +%Y%m%d%H%M%S).tfplan"
-if bash ./scripts/plan-terraform.sh "$plan_file"; then
-  plan_status=0
-else
-  plan_status=$?
-fi
-
-if [[ $plan_status == 2 ]]; then
-  bash ./scripts/apply-terraform.sh "$plan_file" 2
-elif [[ $plan_status != 0 ]]; then
-  exit "$plan_status"
-fi
+plan_file="production-$(date +%Y%m%d%H%M%S).tfplan"; bash ./scripts/plan-terraform.sh "$plan_file"; bash ./scripts/apply-terraform.sh "$plan_file" "$?"
 ```
 
 The apply script asks you to type `yes` before applying unless `--approved` is supplied. It applies only when passed plan status `2`; inspect the saved plan before approving. Plan files and state can contain sensitive values, so store them privately.
 
 To initialize without planning, run `bash ./scripts/init-terraform.sh`. To destroy only the application root using the configured application backend, run `bash ./scripts/destroy-terraform.sh`; Terraform's confirmation remains enabled. This does not destroy resources owned by the separate bootstrap state.
-
-## Bootstrap and ECR repositories
-
-The application root looks up existing ECR repositories named `api-${TF_VAR_ecr_repository_name}` and `sqs-handler-${TF_VAR_ecr_repository_name}`. The bootstrap root in `modules/bootstrap/` manages those repositories, their lifecycle policies, a resource group, and the bucket named by `TF_VAR_tf_bucket`. The bootstrap AWS provider explicitly selects the AWS CLI profile `deployment`; configure that profile before using it (for example, `aws configure --profile deployment`).
-
-## Publish the API image
-
-The local publishing script requires the API ECR repository to exist, AWS CLI credentials authorized to push, and Docker Buildx. It builds and pushes only the API image from `modules/web_api/`; there is currently no `modules/sqs_consumer/` build context, and the SQS build lines in the script are commented out. ECR repositories are configured with immutable tags, so choose a new valid tag for every push.
-
-```bash
-export AWS_REGION=us-east-1
-export ECR_REPO_NAME="$TF_VAR_ecr_repository_name"
-export TAG="local-your-unique-build-id"
-./scripts/publish-images.sh
-```
-
-The application Terraform configuration currently uses the API image tag `latest`, while this script publishes the caller-supplied `TAG`. Publishing an image does not deploy it; the Terraform image reference must be deliberately updated to the published tag or digest before a deployment can consume it. Do not assume the image-publishing workflow performs that update.
 
 ## Live check
 
@@ -78,7 +69,7 @@ Run the read-only deployed API check with:
 bash ./scripts/test-live.sh
 ```
 
-The runner initializes the application backend, reads `aws_account_id`, `aws_region`, and `api_url` from application state, and verifies that the active AWS identity and `TF_VAR_region` match the deployment. Apply the current application configuration once before the first run so those outputs exist. It then retries HTTPS `GET /` and expects HTTP `200` with body `Hello World!`. The check requires Terraform, AWS CLI permission for `sts:GetCallerIdentity`, and `curl`; it does not apply or destroy infrastructure or inspect bootstrap state. When `TF_VAR_private=true`, run it from a location allowed by the CloudFront geographic restriction. Retry behavior can be adjusted with `LIVE_TEST_ATTEMPTS` and `LIVE_TEST_DELAY_SECONDS`.
+The runner initializes the application backend, reads `aws_account_id`, `aws_region`, and `api_url` from application state, and verifies that the active AWS identity and `TF_VAR_REGION` match the deployment. Apply the current application configuration once before the first run so those outputs exist. It then retries HTTPS `GET /` and expects HTTP `200` with body `Hello World!`. The check requires Terraform, AWS CLI permission for `sts:GetCallerIdentity`, and `curl`; it does not apply or destroy infrastructure or inspect bootstrap state. When `TF_VAR_PRIVATE=true`, run it from a location allowed by the CloudFront geographic restriction. Retry behavior can be adjusted with `LIVE_TEST_ATTEMPTS` and `LIVE_TEST_DELAY_SECONDS`.
 
 ## Local API development
 

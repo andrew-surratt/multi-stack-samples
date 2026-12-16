@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "${TF_VAR_region:?TF_VAR_region is required}"
-
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+env_file=${PROD_ENV_FILE:-"$root/.prod.env"}
+if [[ -f $env_file ]]; then
+  set -a
+  source "$env_file"
+  set +a
+fi
+
+: "${TF_VAR_REGION:?TF_VAR_REGION is required}"
+
 cd "$root"
 deployment=${DEPLOYMENT:-production}
 [[ $deployment =~ ^[a-zA-Z0-9_-]+$ ]] || { printf 'Invalid deployment name\n' >&2; exit 1; }
@@ -33,8 +40,8 @@ if ! api_url=$(required_output api_url); then
   exit 1
 fi
 
-if [[ $TF_VAR_region != "$deployed_region" ]]; then
-  printf 'Configured region %s does not match deployed region %s\n' "$TF_VAR_region" "$deployed_region" >&2
+if [[ $TF_VAR_REGION != "$deployed_region" ]]; then
+  printf 'Configured region %s does not match deployed region %s\n' "$TF_VAR_REGION" "$deployed_region" >&2
   exit 1
 fi
 

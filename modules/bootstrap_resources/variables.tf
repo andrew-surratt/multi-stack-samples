@@ -1,29 +1,24 @@
-variable "application_name" {
+variable "APPLICATION_NAME" {
   description = "Application Name"
   type        = string
 }
 
-variable "region" {
+variable "REGION" {
   description = "AWS Region"
   type        = string
 }
 
-variable "environment" {
+variable "ENVIRONMENT" {
   description = "Environment"
   type        = string
 }
 
-variable "owner" {
+variable "OWNER" {
   description = "Owner"
   type        = string
 }
 
-variable "tf_bucket" {
-  description = "Terraform state bucket name"
-  type        = string
-}
-
-variable "ecr_repository_name" {
+variable "ECR_REPOSITORY_NAME" {
   description = "ECR Repository Name"
   type        = string
 }

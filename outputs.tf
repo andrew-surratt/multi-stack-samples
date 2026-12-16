@@ -9,12 +9,12 @@ output "aws_account_id" {
 
 output "aws_region" {
   description = "AWS region containing the application deployment"
-  value       = data.aws_region.current.name
+  value       = data.aws_region.current.region
 }
 
 output "api_url" {
   description = "URL of the Web API"
-  value       = module.web_api.api_url
+  value       = var.ENABLE_EPHEMERAL ? module.web_api[0].api_url : null
 }
 
 output "network_vpc_id" {
