@@ -2,7 +2,8 @@ locals {
   task_desired_count      = 1
   container_port          = 80
   container_name          = "web-api-${var.application_name}-${var.environment}"
-  task_exec_iam_role_name = "web-api-ecs-${var.application_name}-${var.environment}"
+  task_iam_role_name      = "web-api-task-${var.application_name}-${var.environment}"
+  task_exec_iam_role_name = "web-api-task-exec-${var.application_name}-${var.environment}"
   fq_domain               = "${var.subdomain}.${var.domain}"
   cf_origin_id            = "web-api-${var.application_name}-${var.environment}"
   cf_vpc_origin_id        = "vpc-web-api-${var.application_name}-${var.environment}"
@@ -159,6 +160,8 @@ module "ecs_service" {
   vpc_id           = var.vpc_id
   assign_public_ip = var.private ? false : true
 
+  tasks_iam_role_name                = local.task_iam_role_name
+  tasks_iam_role_use_name_prefix     = false
   task_exec_iam_role_name            = local.task_exec_iam_role_name
   task_exec_iam_role_use_name_prefix = false
   task_exec_iam_role_policies = {

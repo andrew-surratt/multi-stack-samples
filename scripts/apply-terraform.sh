@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+set +x
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 env_file=${PROD_ENV_FILE:-"$root/.prod.env"}
@@ -8,8 +9,10 @@ if [[ -f $env_file ]]; then
   source "$env_file"
   set +a
 fi
+unset TF_LOG TF_LOG_PATH TF_LOG_CORE TF_LOG_PROVIDER
 source "$root/scripts/ecr-tag-ssm.sh"
 
+: "${DEPLOYMENT:?DEPLOYMENT is required}"
 : "${TF_VAR_REGION:?TF_VAR_REGION is required}"
 : "${TF_VAR_OWNER:?TF_VAR_OWNER is required}"
 : "${TF_VAR_ENVIRONMENT:?TF_VAR_ENVIRONMENT is required}"
@@ -18,8 +21,8 @@ source "$root/scripts/ecr-tag-ssm.sh"
 : "${TF_VAR_ECR_REPOSITORY_NAME:?TF_VAR_ECR_REPOSITORY_NAME is required}"
 
 cd "$root"
-plan=${1:?Usage: terraform-apply.sh PLAN_FILE 0|2 [--approved]}
-status=${2:?Usage: terraform-apply.sh PLAN_FILE 0|2 [--approved]}
+plan=${1:?Usage: apply-terraform.sh PLAN_FILE 0|2 [--approved]}
+status=${2:?Usage: apply-terraform.sh PLAN_FILE 0|2 [--approved]}
 [[ $status == 0 || $status == 2 ]] || { printf 'Invalid plan status\n' >&2; exit 1; }
 [[ -f $plan ]] || { printf 'Plan file missing\n' >&2; exit 1; }
 if [[ $status == 2 ]]; then
@@ -49,6 +52,6 @@ if [[ ${3:-} != --approved ]]; then
 fi
 if [[ $status == 2 ]]; then
   "$root/scripts/init-terraform.sh"
-  export TF_DATA_DIR="$root/.terraform/${DEPLOYMENT:-production}"
+  export TF_DATA_DIR="$root/.terraform/${DEPLOYMENT}"
   terraform apply -input=false "$plan"
 fi

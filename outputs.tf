@@ -17,6 +17,16 @@ output "api_url" {
   value       = var.ENABLE_EPHEMERAL ? module.web_api[0].api_url : null
 }
 
+output "sqs_dead_letter_queue_url" {
+  description = "URL of the SQS consumer dead-letter queue"
+  value       = var.ENABLE_EPHEMERAL ? module.sqs_consumer[0].sqs_dead_letter_queue_url : null
+}
+
+output "sqs_dead_letter_queue_arn" {
+  description = "ARN of the SQS consumer dead-letter queue"
+  value       = var.ENABLE_EPHEMERAL ? module.sqs_consumer[0].sqs_dead_letter_queue_arn : null
+}
+
 output "network_vpc_id" {
   value = module.network.vpc_id
 }

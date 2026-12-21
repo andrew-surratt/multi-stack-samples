@@ -9,6 +9,10 @@ mkdir -p "$tmp/bin" "$tmp/elsewhere"
 cat > "$tmp/bin/terraform" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
+if [[ -n ${TF_LOG:-}${TF_LOG_PATH:-}${TF_LOG_CORE:-}${TF_LOG_PROVIDER:-} ]]; then
+  printf 'Terraform trace logging remains enabled\n' >&2
+  exit 97
+fi
 printf 'cwd=%s TF_DATA_DIR=%s terraform' "$PWD" "$TF_DATA_DIR" >> "$COMMAND_LOG"
 for argument in "$@"; do
   printf ' <%s>' "$argument" >> "$COMMAND_LOG"
@@ -16,7 +20,7 @@ done
 printf '\n' >> "$COMMAND_LOG"
 if [[ ${1:-} == state && ${2:-} == list ]]; then
   if [[ ${TERRAFORM_STATE_ERROR:-false} == true ]]; then
-    printf 'Error: local bootstrap state unavailable\n' >&2
+    printf 'Error: local bootstrap state unavailable: %s\n' "${BOOTSTRAP_SECRET:-}" >&2
     exit 1
   fi
   if [[ ${TERRAFORM_STATE_MISSING:-false} == true ]]; then
@@ -37,7 +41,7 @@ done
 printf '\n' >> "$COMMAND_LOG"
 case ${AWS_STUB_MODE:-present} in
   error)
-    printf 'An error occurred (AccessDeniedException) during stubbed lookup\n' >&2
+    printf 'An error occurred (AccessDeniedException) during stubbed lookup: %s\n' "${BOOTSTRAP_SECRET:-}" >&2
     exit 254
     ;;
   absent)
@@ -82,10 +86,15 @@ export TF_VAR_OWNER=sample-owner
 export TF_VAR_ENVIRONMENT=production
 export TF_VAR_APPLICATION_NAME=sample-app
 export TF_VAR_ECR_REPOSITORY_NAME=sample-repo
+export BOOTSTRAP_SECRET='do-not-log-this-secret'
 unset TF_VAR_TF_BUCKET
 
 assert_contains() {
   [[ $1 == *"$2"* ]] || { printf 'Expected to find: %s\nIn: %s\n' "$2" "$1" >&2; exit 1; }
+}
+
+assert_not_contains() {
+  [[ $1 != *"$2"* ]] || { printf 'Unexpectedly found secret text in output\n' >&2; exit 1; }
 }
 
 : > "$COMMAND_LOG"
@@ -102,6 +111,17 @@ assert_contains "$commands" "cwd=$root/modules/bootstrap_resources TF_DATA_DIR=$
 assert_contains "$commands" "cwd=$root/modules/bootstrap_resources TF_DATA_DIR=$root/modules/bootstrap_resources/.terraform/production terraform <apply>"
 [[ $commands != *'bootstrap_resources TF_DATA_DIR='*'<state> <list>'* ]] || { printf 'Read state from bootstrap_resources during recovery\n' >&2; exit 1; }
 [[ $commands != *'<module.ecr_'* ]] || { printf 'Imported an ECR resource during bootstrap_state recovery\n' >&2; exit 1; }
+
+export TF_LOG=TRACE
+export TF_LOG_PROVIDER=TRACE
+if (cd "$tmp/elsewhere" && bash -x "$root/scripts/bootstrap-terraform.sh") >"$tmp/output.log" 2>&1; then
+  :
+else
+  printf 'Expected bootstrap to succeed with shell and Terraform tracing requested\n' >&2
+  exit 1
+fi
+assert_not_contains "$(<"$tmp/output.log")" "$BOOTSTRAP_SECRET"
+unset TF_LOG TF_LOG_PROVIDER
 
 export TERRAFORM_STATE=$'aws_s3_bucket.terraform_state\naws_s3_bucket_versioning.enabled'
 export TERRAFORM_STATE_MISSING=false
@@ -138,7 +158,8 @@ if (cd "$tmp/elsewhere" && bash "$root/scripts/bootstrap-terraform.sh") >"$tmp/o
   printf 'Expected bootstrap to fail when the state bucket lookup is denied\n' >&2
   exit 1
 fi
-assert_contains "$(<"$tmp/output.log")" 'AccessDeniedException'
+assert_contains "$(<"$tmp/output.log")" 'Unable to check AWS resource aws_s3_bucket.terraform_state'
+assert_not_contains "$(<"$tmp/output.log")" "$BOOTSTRAP_SECRET"
 commands=$(<"$COMMAND_LOG")
 [[ $commands != *"cwd=$root/modules/bootstrap_state TF_DATA_DIR=$root/modules/bootstrap_state/.terraform/production terraform <apply>"* ]] || { printf 'Bootstrap state apply ran after AWS lookup failed\n' >&2; exit 1; }
 
@@ -149,7 +170,8 @@ if (cd "$tmp/elsewhere" && bash "$root/scripts/bootstrap-terraform.sh") >"$tmp/o
   printf 'Expected bootstrap to fail when local bootstrap state cannot be read\n' >&2
   exit 1
 fi
-assert_contains "$(<"$tmp/output.log")" 'local bootstrap state unavailable'
+assert_contains "$(<"$tmp/output.log")" 'Unable to read bootstrap state bucket state'
+assert_not_contains "$(<"$tmp/output.log")" "$BOOTSTRAP_SECRET"
 commands=$(<"$COMMAND_LOG")
 [[ $commands != *'aws'* ]] || { printf 'AWS lookup ran after Terraform state read failed\n' >&2; exit 1; }
 

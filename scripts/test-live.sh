@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+set +x
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 env_file=${PROD_ENV_FILE:-"$root/.prod.env"}
@@ -8,11 +9,13 @@ if [[ -f $env_file ]]; then
   source "$env_file"
   set +a
 fi
+unset TF_LOG TF_LOG_PATH TF_LOG_CORE TF_LOG_PROVIDER
 
+: "${DEPLOYMENT:?DEPLOYMENT is required}"
 : "${TF_VAR_REGION:?TF_VAR_REGION is required}"
 
 cd "$root"
-deployment=${DEPLOYMENT:-production}
+deployment=${DEPLOYMENT}
 [[ $deployment =~ ^[a-zA-Z0-9_-]+$ ]] || { printf 'Invalid deployment name\n' >&2; exit 1; }
 export TF_DATA_DIR="$root/.terraform/$deployment"
 
@@ -46,7 +49,7 @@ if [[ $TF_VAR_REGION != "$deployed_region" ]]; then
 fi
 
 if ! caller_account=$(aws sts get-caller-identity \
-  --query Account --output text --region "$deployed_region"); then
+  --query Account --output text --region "$deployed_region" 2>/dev/null); then
   printf 'Unable to verify the current AWS account\n' >&2
   exit 1
 fi

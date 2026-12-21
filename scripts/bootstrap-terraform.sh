@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+set +x
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 env_file=${PROD_ENV_FILE:-"$root/.prod.env"}
@@ -8,9 +9,11 @@ if [[ -f $env_file ]]; then
   source "$env_file"
   set +a
 fi
+unset TF_LOG TF_LOG_PATH TF_LOG_CORE TF_LOG_PROVIDER
 
 # Provision the state bucket first, then the remaining bootstrap resources.
 
+: "${DEPLOYMENT:?DEPLOYMENT is required}"
 : "${TF_BACKEND_BUCKET:?TF_BACKEND_BUCKET is required}"
 : "${TF_BACKEND_KEY:?TF_BACKEND_KEY is required}"
 : "${TF_BACKEND_REGION:?TF_BACKEND_REGION is required}"
@@ -20,7 +23,7 @@ fi
 : "${TF_VAR_APPLICATION_NAME:?TF_VAR_APPLICATION_NAME is required}"
 : "${TF_VAR_ECR_REPOSITORY_NAME:?TF_VAR_ECR_REPOSITORY_NAME is required}"
 
-deployment=${DEPLOYMENT:-production}
+deployment=${DEPLOYMENT}
 [[ $deployment =~ ^[a-zA-Z0-9_-]+$ ]] || { printf 'Invalid deployment name\n' >&2; exit 1; }
 
 cd "$root/modules/bootstrap_state"
@@ -33,7 +36,7 @@ else
   case $state_output in
     *'No state file was found'*) state_resources= ;;
     *)
-      printf 'Unable to read bootstrap state bucket state: %s\n' "$state_output" >&2
+      printf 'Unable to read bootstrap state bucket state (terraform state list failed)\n' >&2
       exit 1
       ;;
   esac
@@ -66,7 +69,7 @@ import_if_present() {
   elif [[ $lookup_output =~ $absent_pattern ]]; then
     printf 'No existing AWS resource found for %s; Terraform will create it if required.\n' "$address"
   else
-    printf 'Unable to check AWS resource %s: %s\n' "$address" "$lookup_output" >&2
+    printf 'Unable to check AWS resource %s\n' "$address" >&2
     return 1
   fi
 }
@@ -89,7 +92,7 @@ else
       printf 'No existing AWS resource found for %s; Terraform will create it if required.\n' "$bucket_address"
       ;;
     *)
-      printf 'Unable to check AWS resource %s: %s\n' "$bucket_address" "$bucket_lookup" >&2
+      printf 'Unable to check AWS resource %s\n' "$bucket_address" >&2
       exit 1
       ;;
   esac

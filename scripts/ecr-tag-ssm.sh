@@ -16,7 +16,7 @@ get_ecr_tag() {
     --name "$parameter_name" \
     --query Parameter.Value \
     --output text \
-    --region "$region"); then
+    --region "$region" 2>/dev/null); then
     printf 'Unable to retrieve ECR tag from SSM parameter %s\n' "$parameter_name" >&2
     return 1
   fi
@@ -38,10 +38,16 @@ put_ecr_tag() {
   [[ $environment =~ ^[A-Za-z0-9_.-]+$ ]] || { printf 'Invalid environment name\n' >&2; return 1; }
   [[ $tag =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]] || { printf 'Invalid Docker tag\n' >&2; return 1; }
   parameter_name=$(ecr_tag_parameter_name "$repository" "$environment")
-  aws ssm put-parameter \
+  if aws ssm put-parameter \
     --name "$parameter_name" \
     --type String \
     --value "$tag" \
     --overwrite \
-    --region "$region" >/dev/null
+    --region "$region" >/dev/null 2>&1; then
+    return 0
+  else
+    local status=$?
+    printf 'Unable to update ECR tag in SSM parameter %s\n' "$parameter_name" >&2
+    return "$status"
+  fi
 }

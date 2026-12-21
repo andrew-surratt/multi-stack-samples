@@ -79,13 +79,13 @@ To initialize without planning, run `bash ./scripts/init-terraform.sh`. To destr
 
 ## Live check
 
-Run the read-only deployed API check with:
+Run the deployed API check with:
 
 ```bash
 bash ./scripts/test-live.sh
 ```
 
-The runner initializes the application backend, reads `aws_account_id`, `aws_region`, and `api_url` from application state, and verifies that the active AWS identity and `TF_VAR_REGION` match the deployment. Apply the current application configuration once before the first run so those outputs exist. It then retries HTTPS `GET /` and expects HTTP `200` with body `Hello World!`. The check requires Terraform, AWS CLI permission for `sts:GetCallerIdentity`, and `curl`; it does not apply or destroy infrastructure or inspect bootstrap state. When `TF_VAR_PRIVATE=true`, run it from a location allowed by the CloudFront geographic restriction. Retry behavior can be adjusted with `LIVE_TEST_ATTEMPTS` and `LIVE_TEST_DELAY_SECONDS`.
+The runner initializes the application backend, reads `aws_account_id`, `aws_region`, and `api_url` from application state, and verifies that the active AWS identity and `TF_VAR_REGION` match the deployment. Apply the current application configuration once before the first run so those outputs exist. It retries `GET /events?after=...`, posts a uniquely marked test event to `POST /events`, and retries the GET until that event appears. Each successful run writes one test item to DynamoDB. The check requires Terraform, AWS CLI permission for `sts:GetCallerIdentity`, and `curl`; it does not apply or destroy infrastructure or inspect bootstrap state. When `TF_VAR_PRIVATE=true`, run it from a location allowed by the CloudFront geographic restriction. Retry behavior can be adjusted with `LIVE_TEST_ATTEMPTS` and `LIVE_TEST_DELAY_SECONDS`.
 
 ## Local API development
 

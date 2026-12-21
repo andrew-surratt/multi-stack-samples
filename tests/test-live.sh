@@ -94,9 +94,21 @@ set -euo pipefail
 
 output_file=''
 url=''
+method=GET
+payload=''
 while (($#)); do
   case $1 in
-    --output) output_file=$2; shift 2 ;;
+    --connect-timeout|--max-time|--output|--write-out|--request|--header|--data)
+      option=$1
+      value=$2
+      shift 2
+      case $option in
+        --output) output_file=$value ;;
+        --request) method=$value ;;
+        --data) payload=$value ;;
+      esac
+      ;;
+    --silent|--show-error) shift ;;
     *) url=$1; shift ;;
   esac
 done
@@ -105,14 +117,26 @@ attempt=0
 if [[ -f ${CURL_STATE_FILE:-} ]]; then read -r attempt < "$CURL_STATE_FILE"; fi
 attempt=$((attempt + 1))
 printf '%s\n' "$attempt" > "$CURL_STATE_FILE"
-printf 'curl %s\n' "$url" >> "$CURL_LOG"
+printf 'curl <%s> <%s> <%s>\n' "$method" "$url" "$payload" >> "$CURL_LOG"
 
 if (( attempt <= ${CURL_FAIL_ATTEMPTS:-0} )); then
   status=503
   body='not ready'
 else
-  status=${CURL_STATUS:-200}
-  body=${CURL_BODY:-'Hello World!'}
+  if [[ $method == POST ]]; then
+    status=${CURL_POST_STATUS:-201}
+    body=$payload
+    printf '%s' "$payload" > "$CURL_POST_FILE"
+  else
+    status=${CURL_STATUS:-200}
+    if [[ ${CURL_BODY+x} ]]; then
+      body=$CURL_BODY
+    elif [[ -f $CURL_POST_FILE ]]; then
+      body=$(<"$CURL_POST_FILE")
+    else
+      body='[]'
+    fi
+  fi
 fi
 printf '%s' "$body" > "$output_file"
 printf '%s' "$status"
@@ -126,6 +150,7 @@ export TERRAFORM_LOG="$tmp/terraform.log"
 export AWS_LOG="$tmp/aws.log"
 export CURL_LOG="$tmp/curl.log"
 export CURL_STATE_FILE="$tmp/curl-count"
+export CURL_POST_FILE="$tmp/curl-post-payload"
 export TF_BACKEND_BUCKET=app-state-bucket
 export TF_BACKEND_KEY=sample/production.tfstate
 export TF_BACKEND_REGION=us-east-1
@@ -168,7 +193,9 @@ assert_contains "$output" 'All live environment checks passed'
 assert_contains "$(<"$TERRAFORM_LOG")" "TF_DATA_DIR=$root/.terraform/production terraform <init> <-input=false> <-backend-config=bucket=app-state-bucket> <-backend-config=key=sample/production.tfstate> <-backend-config=region=us-east-1>"
 assert_contains "$(<"$TERRAFORM_LOG")" 'terraform <output> <-raw> <aws_account_id>'
 assert_contains "$(<"$AWS_LOG")" '<--region> <us-east-1>'
-[[ $(wc -l < "$CURL_LOG" | tr -d ' ') == 2 ]] || { printf 'Expected web readiness retry to make two curl calls\n' >&2; exit 1; }
+[[ $(wc -l < "$CURL_LOG" | tr -d ' ') == 4 ]] || { printf 'Expected two readiness GETs, one POST, and one result GET\n' >&2; exit 1; }
+assert_contains "$(<"$CURL_LOG")" 'curl <GET> <https://api.example.com/events?after='
+assert_contains "$(<"$CURL_LOG")" 'curl <POST> <https://api.example.com/events> <[{"message":"live-test-'
 
 export DEPLOYMENT=staging
 : > "$TERRAFORM_LOG"

@@ -16,6 +16,7 @@ variable "ENVIRONMENT" {
 variable "OWNER" {
   description = "Owner"
   type        = string
+  sensitive   = true
 }
 
 variable "BACKEND_BUCKET" {

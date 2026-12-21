@@ -1,8 +1,11 @@
 locals {
   sqs_queue_name = "app-updates-queue-${var.application_name}-${var.environment}"
+  sqs_dlq_name   = "app-updates-dlq-${var.application_name}-${var.environment}"
+  sns_topic_name = "app-updates-${var.application_name}-${var.environment}"
 }
 
 data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
 
 resource "aws_iam_role" "event_bridge_role" {
   name = "event-bridge-${var.application_name}-${var.environment}"
@@ -118,18 +121,60 @@ resource "aws_iam_role_policy" "sns_fail" {
   })
 }
 
+resource "aws_xray_resource_policy" "sns_active_tracing" {
+  policy_name = "sns-active-tracing-${var.application_name}-${var.environment}"
+
+  policy_document = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid    = "SNSAccess"
+      Effect = "Allow"
+      Principal = {
+        Service = "sns.amazonaws.com"
+      }
+      Action = [
+        "xray:PutTraceSegments",
+        "xray:GetSamplingRules",
+        "xray:GetSamplingTargets"
+      ]
+      Resource = "*"
+      Condition = {
+        StringEquals = {
+          "aws:SourceAccount" = data.aws_caller_identity.current.account_id
+        }
+        StringLike = {
+          "aws:SourceArn" = "arn:${data.aws_partition.current.partition}:sns:${var.region}:${data.aws_caller_identity.current.account_id}:${local.sns_topic_name}"
+        }
+      }
+    }]
+  })
+}
+
 resource "aws_sns_topic" "app_updates" {
-  name         = "app-updates-${var.application_name}-${var.environment}"
-  display_name = "App Updates"
+  name           = local.sns_topic_name
+  display_name   = "App Updates"
+  tracing_config = "Active"
 
   sqs_success_feedback_sample_rate = 100
   sqs_success_feedback_role_arn    = aws_iam_role.sns_success.arn
   sqs_failure_feedback_role_arn    = aws_iam_role.sns_fail.arn
+
+  depends_on = [aws_xray_resource_policy.sns_active_tracing]
+}
+
+resource "aws_sqs_queue" "app_updates_dead_letter_queue" {
+  name                      = local.sqs_dlq_name
+  message_retention_seconds = 1209600
 }
 
 resource "aws_sqs_queue" "app_updates_queue" {
   name   = local.sqs_queue_name
   policy = data.aws_iam_policy_document.sqs_queue_policy.json
+
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.app_updates_dead_letter_queue.arn
+    maxReceiveCount     = 5
+  })
 }
 
 resource "aws_sns_topic_subscription" "app_updates_sqs_target" {
@@ -222,6 +267,14 @@ resource "aws_iam_role_policy" "lambda_sqs_policy" {
           "logs:PutLogEvents"
         ]
         Resource = "arn:aws:logs:*:*:*"
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "xray:PutTraceSegments",
+          "xray:PutTelemetryRecords"
+        ]
+        Resource = "*"
       }
     ]
   })
@@ -234,11 +287,19 @@ resource "aws_lambda_function" "sqs_handler" {
   package_type = "Image"
   image_uri    = var.ecr_image_url
 
+  timeout = 30
+
+  tracing_config {
+    mode = "Active"
+  }
+
   environment {
     variables = {
       EVENTS_TABLE_NAME = var.events_table_name
     }
   }
+
+  depends_on = [aws_iam_role_policy.lambda_sqs_policy]
 }
 
 resource "aws_lambda_event_source_mapping" "sqs_to_lambda" {
