@@ -20,6 +20,17 @@ module "events_table" {
   ]
 }
 
+module "rds" {
+  count  = var.ENABLE_EPHEMERAL ? 1 : 0
+  source = "./modules/rds"
+
+  identifier      = "${lower(var.APPLICATION_NAME)}-${lower(var.ENVIRONMENT)}-db"
+  vpc_id          = module.network.vpc_id
+  subnet_ids      = module.network.private_subnet_ids
+  database_name   = var.DATABASE_NAME
+  master_username = var.DATABASE_MASTER_USERNAME
+}
+
 module "alb" {
   count  = var.ENABLE_EPHEMERAL ? 1 : 0
   source = "./modules/alb"
@@ -41,6 +52,55 @@ module "ecs_cluster" {
 
   application_name = var.APPLICATION_NAME
   environment      = var.ENVIRONMENT
+}
+
+resource "aws_security_group" "database_bootstrap" {
+  count       = var.ENABLE_EPHEMERAL ? 1 : 0
+  name        = "database-bootstrap-${lower(var.APPLICATION_NAME)}-${lower(var.ENVIRONMENT)}"
+  description = "Outbound-only security group for the RDS IAM user bootstrap task"
+  vpc_id      = module.network.vpc_id
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "aws_vpc_security_group_ingress_rule" "database_bootstrap_to_rds" {
+  count = var.ENABLE_EPHEMERAL ? 1 : 0
+
+  security_group_id            = module.rds[0].security_group_id
+  referenced_security_group_id = aws_security_group.database_bootstrap[0].id
+  ip_protocol                  = "tcp"
+  from_port                    = module.rds[0].port
+  to_port                      = module.rds[0].port
+  description                  = "PostgreSQL access from the one-off IAM user bootstrap task"
+}
+
+module "database_bootstrap" {
+  count  = var.ENABLE_EPHEMERAL ? 1 : 0
+  source = "./modules/database_bootstrap"
+
+  application_name       = var.APPLICATION_NAME
+  environment            = var.ENVIRONMENT
+  region                 = var.REGION
+  ecs_cluster_arn        = module.ecs_cluster[0].cluster_arn
+  public_subnet_ids      = module.network.public_subnet_ids
+  security_group_id      = aws_security_group.database_bootstrap[0].id
+  database_host          = module.rds[0].endpoint
+  database_port          = module.rds[0].port
+  database_name          = module.rds[0].database_name
+  database_username      = var.DATABASE_IAM_USERNAME
+  master_user_secret_arn = module.rds[0].master_user_secret_arn
+
+  depends_on = [
+    module.rds,
+    module.ecs_cluster,
+    module.network,
+    aws_vpc_security_group_ingress_rule.database_bootstrap_to_rds
+  ]
 }
 
 data "aws_ecr_repository" "api" {
@@ -69,9 +129,25 @@ module "web_api" {
   ecs_cluster_arn          = module.ecs_cluster[0].cluster_arn
   events_table_name        = module.events_table.table_name
   events_table_arn         = module.events_table.table_arn
+  database_host            = module.rds[0].endpoint
+  database_port            = module.rds[0].port
+  database_name            = module.rds[0].database_name
+  database_username        = var.DATABASE_IAM_USERNAME
+  database_resource_id     = module.rds[0].resource_id
   cache_policy_id          = local.cf_caching_disabled_policy_id
   origin_request_policy_id = local.cf_origin_allviewer_policy_id
-  depends_on               = [module.network]
+  depends_on               = [module.network, module.database_bootstrap]
+}
+
+resource "aws_vpc_security_group_ingress_rule" "web_api_to_rds" {
+  count = var.ENABLE_EPHEMERAL ? 1 : 0
+
+  security_group_id            = module.rds[0].security_group_id
+  referenced_security_group_id = module.web_api[0].security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = module.rds[0].port
+  to_port                      = module.rds[0].port
+  description                  = "PostgreSQL access from web API tasks"
 }
 
 data "aws_ecr_repository" "sqs_handler" {

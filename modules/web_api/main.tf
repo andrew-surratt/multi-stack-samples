@@ -10,6 +10,10 @@ locals {
   subnet_ids              = var.private ? var.private_subnet_ids : var.public_subnet_ids
 }
 
+data "aws_partition" "current" {}
+
+data "aws_caller_identity" "current" {}
+
 data "aws_acm_certificate" "acm_certificate" {
   domain      = var.domain
   statuses    = ["ISSUED"]
@@ -211,6 +215,18 @@ module "ecs_service" {
         }, {
         name  = "AWS_REGION"
         value = var.region
+        }, {
+        name  = "DATABASE_HOST"
+        value = var.database_host
+        }, {
+        name  = "DATABASE_PORT"
+        value = tostring(var.database_port)
+        }, {
+        name  = "DATABASE_NAME"
+        value = var.database_name
+        }, {
+        name  = "DATABASE_USERNAME"
+        value = var.database_username
       }]
 
       portMappings = [
@@ -243,6 +259,20 @@ resource "aws_iam_role_policy" "events_table" {
         "dynamodb:UpdateItem"
       ]
       Resource = var.events_table_arn
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "rds_connect" {
+  name = "web-api-rds-connect-${var.application_name}-${var.environment}"
+  role = module.ecs_service.tasks_iam_role_name
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "rds-db:connect"
+      Resource = "arn:${data.aws_partition.current.partition}:rds-db:${var.region}:${data.aws_caller_identity.current.account_id}:dbuser:${var.database_resource_id}/${var.database_username}"
     }]
   })
 }

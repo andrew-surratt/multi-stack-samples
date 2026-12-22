@@ -32,6 +32,24 @@ variable "ENABLE_EPHEMERAL" {
   default     = true
 }
 
+variable "DATABASE_NAME" {
+  description = "Name of the PostgreSQL database"
+  type        = string
+  default     = "application"
+}
+
+variable "DATABASE_MASTER_USERNAME" {
+  description = "RDS-managed master username"
+  type        = string
+  default     = "dbadmin"
+}
+
+variable "DATABASE_IAM_USERNAME" {
+  description = "PostgreSQL login used by the web API with IAM database authentication"
+  type        = string
+  default     = "web_api"
+}
+
 variable "DOMAIN" {
   description = "Domain name"
   type        = string

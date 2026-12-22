@@ -16,6 +16,18 @@ The application root creates one on-demand DynamoDB table named `events` through
 
 The module also supports an optional sort key and DynamoDB streams for other callers; it outputs the table name, ID, ARN, and stream metadata.
 
+## Private PostgreSQL IAM authentication
+
+When `ENABLE_EPHEMERAL=true`, the application root also provisions a private PostgreSQL RDS instance in the network module's private subnets. Public access is disabled and IAM database authentication is enabled. PostgreSQL ingress is limited to the `web_api` task security group and a dedicated bootstrap-task security group.
+
+After RDS is available, Terraform runs a one-off Fargate task that creates the configured PostgreSQL login, grants it `rds_iam`, and grants `CONNECT` on the application database. Terraform waits for the task to finish successfully before creating the `web_api` service; a failed task fails the apply. The task is idempotent and can be retried by applying again.
+
+The bootstrap task uses the PostgreSQL client image `postgres:16-alpine` and runs in a public subnet with a temporary public IP because this VPC has no NAT gateway and its private-subnet endpoints are created with the API. It has no inbound security-group rules; its security group is allowed to connect to the private RDS instance. The task execution role can read only the RDS-managed master secret and write to its short-retention CloudWatch log group. The secret is injected into the bootstrap container only; it is never provided to `web_api`.
+
+The Terraform apply identity needs `ecs:RunTask` and `ecs:DescribeTasks`, and `iam:PassRole` for the bootstrap task execution role. Terraform supplies the non-secret `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, and `DATABASE_USERNAME` settings to `web_api` and grants its task role `rds-db:connect` only for the configured RDS resource ID and PostgreSQL login. The API does not yet connect to PostgreSQL: event writes and reads continue to use the shared DynamoDB table, and this setup adds no PostgreSQL application queries or data migration.
+
+The bootstrap uses the configured `DATABASE_NAME` and `DATABASE_IAM_USERNAME` values (defaults: `application` and `web_api`). It creates no application schemas or table permissions; those can be added when PostgreSQL access is implemented in the application.
+
 ## Events API
 
 The web API accepts messages at `POST /events` as a JSON array, for example `[ {"message": "hello"} ]`. Each message is stored in the shared DynamoDB table as a `web_api` item with a UUIDv7 `id` and the supplied `message`.

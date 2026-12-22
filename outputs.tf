@@ -17,6 +17,31 @@ output "api_url" {
   value       = var.ENABLE_EPHEMERAL ? module.web_api[0].api_url : null
 }
 
+output "database_endpoint" {
+  description = "Hostname of the private PostgreSQL instance"
+  value       = var.ENABLE_EPHEMERAL ? module.rds[0].endpoint : null
+}
+
+output "database_port" {
+  description = "Port of the private PostgreSQL instance"
+  value       = var.ENABLE_EPHEMERAL ? module.rds[0].port : null
+}
+
+output "database_name" {
+  description = "Name of the PostgreSQL database"
+  value       = var.ENABLE_EPHEMERAL ? module.rds[0].database_name : null
+}
+
+output "database_iam_username" {
+  description = "PostgreSQL login configured for IAM database authentication"
+  value       = var.ENABLE_EPHEMERAL ? var.DATABASE_IAM_USERNAME : null
+}
+
+output "database_resource_id" {
+  description = "RDS resource ID used to scope IAM database authentication"
+  value       = var.ENABLE_EPHEMERAL ? module.rds[0].resource_id : null
+}
+
 output "sqs_dead_letter_queue_url" {
   description = "URL of the SQS consumer dead-letter queue"
   value       = var.ENABLE_EPHEMERAL ? module.sqs_consumer[0].sqs_dead_letter_queue_url : null

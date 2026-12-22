@@ -94,6 +94,31 @@ variable "events_table_arn" {
   type        = string
 }
 
+variable "database_host" {
+  description = "Hostname of the private PostgreSQL database"
+  type        = string
+}
+
+variable "database_port" {
+  description = "Port of the private PostgreSQL database"
+  type        = number
+}
+
+variable "database_name" {
+  description = "Name of the PostgreSQL database"
+  type        = string
+}
+
+variable "database_username" {
+  description = "PostgreSQL login used with IAM database authentication"
+  type        = string
+}
+
+variable "database_resource_id" {
+  description = "RDS resource ID used to scope IAM database authentication"
+  type        = string
+}
+
 variable "cache_policy_id" {
   description = "Cloudfront Cache Policy ID"
   type        = string
