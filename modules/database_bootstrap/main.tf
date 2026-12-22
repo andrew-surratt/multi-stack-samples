@@ -3,22 +3,11 @@ locals {
   container_name = "database-bootstrap"
   log_group_name = "/${var.application_name}/${var.environment}/database-bootstrap"
   task_def_name  = "${local.task_family}-task"
-  psql_bootstrap = <<-EOT
-    set -eu
-    psql --no-password --set=ON_ERROR_STOP=1 --dbname=postgres \
-      --set="iam_username=$IAM_USERNAME" \
-      --set="target_database=$DATABASE_NAME" <<'SQL'
-    SELECT format('CREATE USER %I WITH LOGIN', :'iam_username')
-    WHERE NOT EXISTS (
-      SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = :'iam_username'
-    )
-    \gexec
-    ALTER ROLE :"iam_username" WITH LOGIN;
-    GRANT rds_iam TO :"iam_username";
-    GRANT CONNECT ON DATABASE :"target_database" TO :"iam_username";
-    SQL
-  EOT
 }
+
+data "aws_partition" "current" {}
+
+data "aws_caller_identity" "current" {}
 
 resource "aws_cloudwatch_log_group" "this" {
   name              = local.log_group_name
@@ -58,6 +47,35 @@ resource "aws_iam_role_policy" "execution" {
   })
 }
 
+resource "aws_iam_role" "task" {
+  name = "database-bootstrap-task-${var.application_name}-${var.environment}"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = "sts:AssumeRole"
+      Principal = {
+        Service = "ecs-tasks.amazonaws.com"
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "task_rds_connect" {
+  name = "database-bootstrap-rds-connect-${var.application_name}-${var.environment}"
+  role = aws_iam_role.task.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "rds-db:connect"
+      Resource = "arn:${data.aws_partition.current.partition}:rds-db:${var.region}:${data.aws_caller_identity.current.account_id}:dbuser:${var.database_resource_id}/${var.database_username}"
+    }]
+  })
+}
+
 resource "aws_ecs_task_definition" "this" {
   family                   = local.task_family
   requires_compatibilities = ["FARGATE"]
@@ -65,18 +83,19 @@ resource "aws_ecs_task_definition" "this" {
   cpu                      = "256"
   memory                   = "512"
   execution_role_arn       = aws_iam_role.execution.arn
+  task_role_arn            = aws_iam_role.task.arn
 
   container_definitions = jsonencode([{
     name      = local.container_name
     image     = var.container_image
     essential = true
-    command   = ["sh", "-c", local.psql_bootstrap]
+    command   = ["sh", "-c", "npm run db:bootstrap && npm run db:migrate"]
     environment = [
-      { name = "PGHOST", value = var.database_host },
-      { name = "PGPORT", value = tostring(var.database_port) },
-      { name = "PGSSLMODE", value = "require" },
-      { name = "IAM_USERNAME", value = var.database_username },
-      { name = "DATABASE_NAME", value = var.database_name }
+      { name = "AWS_REGION", value = var.region },
+      { name = "DATABASE_HOST", value = var.database_host },
+      { name = "DATABASE_PORT", value = tostring(var.database_port) },
+      { name = "DATABASE_NAME", value = var.database_name },
+      { name = "DATABASE_USERNAME", value = var.database_username }
     ]
     secrets = [
       {
@@ -112,11 +131,16 @@ resource "terraform_data" "run" {
     var.database_host,
     var.database_name,
     var.database_username,
+    var.database_resource_id,
+    var.container_image,
     join(",", var.public_subnet_ids),
     var.security_group_id
   ]
 
-  depends_on = [aws_iam_role_policy.execution]
+  depends_on = [
+    aws_iam_role_policy.execution,
+    aws_iam_role_policy.task_rds_connect
+  ]
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]

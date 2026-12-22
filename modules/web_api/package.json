@@ -7,6 +7,9 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "nest build",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node dist/database/migrate.js",
+    "db:bootstrap": "node dist/database/bootstrap.js",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
@@ -22,6 +25,7 @@
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1191.0",
     "@aws-sdk/lib-dynamodb": "^3.1191.0",
+    "@aws-sdk/rds-signer": "^3.1196.0",
     "@nestjs/common": "^11.0.1",
     "@nestjs/config": "^4.0.2",
     "@nestjs/core": "^11.0.1",
@@ -29,9 +33,13 @@
     "@nestjs/swagger": "^11.4.8",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "drizzle-orm": "^0.45.4",
+    "html-entities": "^2.6.1",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "uuid": "^11.1.1"
+    "uuid": "^11.1.1",
+    "xss": "1.0.17"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.2.0",
@@ -42,7 +50,9 @@
     "@types/express": "^5.0.0",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.10.7",
+    "@types/pg": "^8.23.1",
     "@types/supertest": "^6.0.2",
+    "drizzle-kit": "^0.31.11",
     "eslint": "^9.18.0",
     "eslint-config-prettier": "^10.0.1",
     "eslint-plugin-prettier": "^5.2.2",

@@ -20,19 +20,25 @@ The module also supports an optional sort key and DynamoDB streams for other cal
 
 When `ENABLE_EPHEMERAL=true`, the application root also provisions a private PostgreSQL RDS instance in the network module's private subnets. Public access is disabled and IAM database authentication is enabled. PostgreSQL ingress is limited to the `web_api` task security group and a dedicated bootstrap-task security group.
 
-After RDS is available, Terraform runs a one-off Fargate task that creates the configured PostgreSQL login, grants it `rds_iam`, and grants `CONNECT` on the application database. Terraform waits for the task to finish successfully before creating the `web_api` service; a failed task fails the apply. The task is idempotent and can be retried by applying again.
+After RDS is available, Terraform runs a one-off Fargate task using the same API image as the deployment. It uses the managed master secret only to create the configured PostgreSQL login, grant it `rds_iam`, and grant `CONNECT`, `USAGE`, and `CREATE` on the application database schema. The bootstrap task then uses its task role's narrowly scoped `rds-db:connect` permission to apply the Drizzle migrations. Terraform waits for successful migration completion before creating the `web_api` service; a failed bootstrap or migration fails the apply.
 
-The bootstrap task uses the PostgreSQL client image `postgres:16-alpine` and runs in a public subnet with a temporary public IP because this VPC has no NAT gateway and its private-subnet endpoints are created with the API. It has no inbound security-group rules; its security group is allowed to connect to the private RDS instance. The task execution role can read only the RDS-managed master secret and write to its short-retention CloudWatch log group. The secret is injected into the bootstrap container only; it is never provided to `web_api`.
+The bootstrap task runs in a public subnet with a temporary public IP because this VPC has no NAT gateway and its private-subnet endpoints are created with the API. It has no inbound security-group rules; its security group is allowed to connect to the private RDS instance. Its execution role can read only the RDS-managed master secret and write to its short-retention CloudWatch log group; the separate task role can only connect to the configured PostgreSQL login. The master secret is injected into the bootstrap container only and is never provided to `web_api`.
 
-The Terraform apply identity needs `ecs:RunTask` and `ecs:DescribeTasks`, and `iam:PassRole` for the bootstrap task execution role. Terraform supplies the non-secret `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, and `DATABASE_USERNAME` settings to `web_api` and grants its task role `rds-db:connect` only for the configured RDS resource ID and PostgreSQL login. The API does not yet connect to PostgreSQL: event writes and reads continue to use the shared DynamoDB table, and this setup adds no PostgreSQL application queries or data migration.
+The Terraform apply identity needs `ecs:RunTask`, `ecs:DescribeTasks`, and `iam:PassRole` for both bootstrap task roles. The `web_api` task receives only non-secret `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, and `DATABASE_USERNAME` settings; its role can connect only as that PostgreSQL login and the application generates fresh IAM tokens for new connections with TLS certificate verification enabled. Event writes and reads remain on the shared DynamoDB table.
 
-The bootstrap uses the configured `DATABASE_NAME` and `DATABASE_IAM_USERNAME` values (defaults: `application` and `web_api`). It creates no application schemas or table permissions; those can be added when PostgreSQL access is implemented in the application.
+The database settings use `DATABASE_NAME` and `DATABASE_IAM_USERNAME` (defaults: `application` and `web_api`).
 
 ## Events API
 
 The web API accepts messages at `POST /events` as a JSON array, for example `[ {"message": "hello"} ]`. Each message is stored in the shared DynamoDB table as a `web_api` item with a UUIDv7 `id` and the supplied `message`.
 
 `GET /events?after=<epoch-milliseconds>` returns an array of all table items, including SQS consumer events, whose UUIDv7 timestamp is strictly later than the supplied millisecond timestamp. The API paginates DynamoDB scans and returns results in chronological order.
+
+## Documents API
+
+Documents use PostgreSQL through Drizzle and RDS IAM authentication. `POST /documents` accepts `{ "markdown": "..." }`; raw HTML and links with unsafe URL schemes are removed before the Markdown source is stored. The API supports `GET /documents`, `GET /documents/:id`, `PUT /documents/:id` with a replacement Markdown body, and `DELETE /documents/:id` (returns `204` on success). IDs are UUIDs; missing documents return `404`.
+
+The schema is in `modules/web_api/src/database/schema.ts`; create a migration with `npm run db:generate` from `modules/web_api`. The one-off database bootstrap runs `npm run db:bootstrap` followed by `npm run db:migrate` against the API image, before ECS can start API tasks.
 
 Interactive API documentation is available at `/api`, with the OpenAPI JSON document at `/api-json`.
 

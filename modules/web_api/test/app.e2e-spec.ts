@@ -4,11 +4,29 @@ import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
 import { EventsService } from './../src/events.service';
+import {
+  DATABASE_POOL,
+  DRIZZLE_DATABASE,
+} from './../src/database/database.module';
+import { DocumentsService } from './../src/documents.service';
 import { setupOpenApi } from './../src/openapi';
 
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
   let eventsService: { create: jest.Mock; listAfter: jest.Mock };
+  let documentsService: {
+    create: jest.Mock;
+    findAll: jest.Mock;
+    findOne: jest.Mock;
+    update: jest.Mock;
+    remove: jest.Mock;
+  };
+  const document = {
+    id: '550e8400-e29b-41d4-a716-446655440000',
+    markdown: '# Stored document',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  };
 
   beforeEach(async () => {
     eventsService = {
@@ -23,16 +41,33 @@ describe('AppController (e2e)', () => {
           { type: 'web_api', id: 'found-id', message: 'hello' },
         ]),
     };
+    documentsService = {
+      create: jest.fn().mockResolvedValue(document),
+      findAll: jest.fn().mockResolvedValue([document]),
+      findOne: jest.fn().mockResolvedValue(document),
+      update: jest.fn().mockResolvedValue(document),
+      remove: jest.fn().mockResolvedValue(undefined),
+    };
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideProvider(EventsService)
       .useValue(eventsService)
+      .overrideProvider(DocumentsService)
+      .useValue(documentsService)
+      .overrideProvider(DATABASE_POOL)
+      .useValue({ end: jest.fn() })
+      .overrideProvider(DRIZZLE_DATABASE)
+      .useValue({})
       .compile();
 
     app = moduleFixture.createNestApplication();
     setupOpenApi(app);
     await app.init();
+  });
+
+  afterEach(async () => {
+    await app.close();
   });
 
   it('/ (GET)', () => {
@@ -94,13 +129,86 @@ describe('AppController (e2e)', () => {
       request(app.getHttpServer()).get(`/events?after=${after}`).expect(400),
   );
 
+  it('POST /documents creates a Markdown document', () => {
+    return request(app.getHttpServer())
+      .post('/documents')
+      .send({ markdown: '# New document' })
+      .expect(201)
+      .expect(document)
+      .then(() => {
+        expect(documentsService.create).toHaveBeenCalledWith({
+          markdown: '# New document',
+        });
+      });
+  });
+
+  it('POST /documents rejects invalid content and strips unknown properties', async () => {
+    await request(app.getHttpServer())
+      .post('/documents')
+      .send({ markdown: 42 })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post('/documents')
+      .send({ markdown: 'hello', unexpected: true })
+      .expect(201);
+
+    expect(documentsService.create).toHaveBeenLastCalledWith({
+      markdown: 'hello',
+    });
+  });
+
+  it('GET /documents lists documents', () => {
+    return request(app.getHttpServer())
+      .get('/documents')
+      .expect(200)
+      .expect([document]);
+  });
+
+  it('GET /documents/:id returns a document', () => {
+    return request(app.getHttpServer())
+      .get(`/documents/${document.id}`)
+      .expect(200)
+      .expect(document);
+  });
+
+  it('GET /documents/:id rejects invalid UUIDs', () => {
+    return request(app.getHttpServer())
+      .get('/documents/not-a-uuid')
+      .expect(400);
+  });
+
+  it('PUT /documents/:id replaces Markdown content', () => {
+    return request(app.getHttpServer())
+      .put(`/documents/${document.id}`)
+      .send({ markdown: 'Updated' })
+      .expect(200)
+      .expect(document)
+      .then(() => {
+        expect(documentsService.update).toHaveBeenCalledWith(document.id, {
+          markdown: 'Updated',
+        });
+      });
+  });
+
+  it('DELETE /documents/:id deletes a document', () => {
+    return request(app.getHttpServer())
+      .delete(`/documents/${document.id}`)
+      .expect(204)
+      .then(() => {
+        expect(documentsService.remove).toHaveBeenCalledWith(document.id);
+      });
+  });
+
   it('serves OpenAPI documentation for the events endpoints', () => {
     return request(app.getHttpServer())
       .get('/api-json')
       .expect(200)
       .expect((response) => {
-        expect(response.body.info.title).toBe('Events API');
+        expect(response.body.info.title).toBe('Events and Documents API');
         expect(response.body.paths['/events'].post).toBeDefined();
+        expect(response.body.paths['/documents'].post).toBeDefined();
+        expect(response.body.paths['/documents/{id}'].delete).toBeDefined();
         expect(response.body.paths['/events'].get.parameters).toEqual(
           expect.arrayContaining([
             expect.objectContaining({

@@ -48,13 +48,17 @@ variable "database_username" {
   type        = string
 }
 
+variable "database_resource_id" {
+  description = "RDS resource ID used to scope the bootstrap task IAM database connection"
+  type        = string
+}
+
 variable "master_user_secret_arn" {
   description = "ARN of the RDS-managed master user secret; used only by the bootstrap task"
   type        = string
 }
 
 variable "container_image" {
-  description = "Container image containing psql for the one-off bootstrap task"
+  description = "Web API container image containing the Drizzle migrations"
   type        = string
-  default     = "postgres:16-alpine"
 }

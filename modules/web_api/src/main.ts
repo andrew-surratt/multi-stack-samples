@@ -18,6 +18,7 @@ async function bootstrap() {
       logLevels: ['log', 'fatal', 'error', 'warn', 'debug', 'verbose'],
     }),
   });
+  app.enableShutdownHooks();
   setupOpenApi(app);
   await app.listen(port);
 }

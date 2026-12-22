@@ -3,8 +3,8 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 
 export function setupOpenApi(app: INestApplication): void {
   const config = new DocumentBuilder()
-    .setTitle('Events API')
-    .setDescription('API for creating and listing events.')
+    .setTitle('Events and Documents API')
+    .setDescription('API for events and Markdown documents.')
     .setVersion('1.0')
     .build();
 
