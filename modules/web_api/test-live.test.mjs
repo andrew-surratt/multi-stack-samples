@@ -21,6 +21,7 @@ async function readJson(request) {
 async function startMockApi({
   readinessStatuses = [],
   delayedEventReads = 0,
+  paginateEvents = false,
   malformedEvents = false,
   omitDocumentFromList = false,
 } = {}) {
@@ -34,6 +35,10 @@ async function startMockApi({
 
       if (request.method === 'GET' && path === '/events') {
         state.eventGetCount++;
+        const cursor = new URL(
+          request.url,
+          'http://localhost',
+        ).searchParams.get('cursor');
         const status = readinessStatuses[state.eventGetCount - 1];
         if (status) {
           return sendJson(response, status, { message: 'not ready yet' });
@@ -42,11 +47,22 @@ async function startMockApi({
           response.writeHead(200, { 'content-type': 'application/json' });
           return response.end('{broken');
         }
-        if (events.length > 0 && state.eventReadDelayCount < delayedEventReads) {
+        if (
+          events.length > 0 &&
+          state.eventReadDelayCount < delayedEventReads
+        ) {
           state.eventReadDelayCount++;
-          return sendJson(response, 200, []);
+          return sendJson(response, 200, { items: [], nextCursor: null });
         }
-        return sendJson(response, 200, events);
+        if (paginateEvents && events.length > 0) {
+          return cursor === 'continuation'
+            ? sendJson(response, 200, { items: events, nextCursor: null })
+            : sendJson(response, 200, {
+                items: [],
+                nextCursor: 'continuation',
+              });
+        }
+        return sendJson(response, 200, { items: events, nextCursor: null });
       }
 
       if (request.method === 'POST' && path === '/events') {
@@ -115,9 +131,10 @@ async function startMockApi({
     apiUrl: `http://127.0.0.1:${address.port}`,
     documents,
     state,
-    close: () => new Promise((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-    }),
+    close: () =>
+      new Promise((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
   };
 }
 
@@ -136,13 +153,20 @@ test('loads and validates live-test configuration', () => {
   );
   assert.throws(() => loadLiveTestConfig({}), /LIVE_TEST_API_URL is required/);
   assert.throws(
-    () => loadLiveTestConfig({ LIVE_TEST_API_URL: 'https://api.example.test', LIVE_TEST_ATTEMPTS: '0' }),
+    () =>
+      loadLiveTestConfig({
+        LIVE_TEST_API_URL: 'https://api.example.test',
+        LIVE_TEST_ATTEMPTS: '0',
+      }),
     /LIVE_TEST_ATTEMPTS must be a positive integer/,
   );
 });
 
 test('retries event readiness and propagation, then exercises document CRUD', async (t) => {
-  const api = await startMockApi({ readinessStatuses: [503], delayedEventReads: 1 });
+  const api = await startMockApi({
+    readinessStatuses: [503],
+    delayedEventReads: 1,
+  });
   t.after(() => api.close());
 
   const result = await runLiveTests({
@@ -159,6 +183,22 @@ test('retries event readiness and propagation, then exercises document CRUD', as
   assert.equal(api.state.eventGetCount, 4);
   assert.equal(api.state.deleteCount, 1);
   assert.equal(api.documents.size, 0);
+});
+
+test('follows event cursors to find events on later pages', async (t) => {
+  const api = await startMockApi({ paginateEvents: true });
+  t.after(() => api.close());
+
+  await runLiveTests({
+    apiUrl: api.apiUrl,
+    attempts: 1,
+    delaySeconds: 0,
+    sleep: async () => {},
+    log: () => {},
+    warn: () => {},
+  });
+
+  assert.equal(api.state.eventGetCount, 3);
 });
 
 test('fails immediately on malformed event JSON', async (t) => {

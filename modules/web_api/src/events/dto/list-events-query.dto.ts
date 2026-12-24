@@ -1,6 +1,6 @@
 import { Transform } from 'class-transformer';
-import { ApiProperty } from '@nestjs/swagger';
-import { IsInt, Max, Min } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 
 export class ListEventsQueryDto {
   @ApiProperty({
@@ -20,4 +20,11 @@ export class ListEventsQueryDto {
   @Min(0)
   @Max(0xffffffffffff)
   after!: number;
+
+  @ApiPropertyOptional({
+    description: 'Opaque continuation cursor returned by the previous page.',
+  })
+  @IsOptional()
+  @IsString()
+  cursor?: string;
 }

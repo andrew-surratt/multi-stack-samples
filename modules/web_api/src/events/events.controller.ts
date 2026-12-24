@@ -15,9 +15,10 @@ import {
   ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
-import { CreateEventDto } from './create-event.dto';
-import { EventResponseDto } from './event-response.dto';
-import { ListEventsQueryDto } from './list-events-query.dto';
+import { CreateEventDto } from './dto/create-event.dto';
+import { EventsPageResponseDto } from './dto/events-page-response.dto';
+import { EventResponseDto } from './dto/event-response.dto';
+import { ListEventsQueryDto } from './dto/list-events-query.dto';
 import { EventsService } from './events.service';
 
 @ApiTags('events')
@@ -39,7 +40,7 @@ export class EventsController {
 
   @Get()
   @ApiOperation({
-    summary: 'List events after an epoch-millisecond timestamp.',
+    summary: 'List up to ten events after an epoch-millisecond timestamp.',
   })
   @ApiQuery({
     name: 'after',
@@ -48,11 +49,17 @@ export class EventsController {
     required: true,
     type: Number,
   })
-  @ApiOkResponse({ type: EventResponseDto, isArray: true })
+  @ApiQuery({
+    name: 'cursor',
+    description: 'Opaque continuation cursor returned by the previous page.',
+    required: false,
+    type: String,
+  })
+  @ApiOkResponse({ type: EventsPageResponseDto })
   @ApiBadRequestResponse({
-    description: 'The after query parameter is invalid.',
+    description: 'The after or cursor query parameter is invalid.',
   })
   listEvents(@Query() query: ListEventsQueryDto) {
-    return this.eventsService.listAfter(query.after);
+    return this.eventsService.listAfter(query.after, query.cursor);
   }
 }

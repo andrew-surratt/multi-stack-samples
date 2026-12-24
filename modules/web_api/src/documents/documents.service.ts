@@ -5,11 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { desc, eq } from 'drizzle-orm';
-import { DRIZZLE_DATABASE } from './database/database.module';
-import type { AppDatabase } from './database/database.module';
-import { documents } from './database/schema';
-import { CreateDocumentDto } from './documents.dto';
-import { sanitizeMarkdown } from './markdown-sanitizer';
+import { DRIZZLE_DATABASE } from '../database/database.module';
+import type { AppDatabase } from '../database/database.module';
+import { documents } from '../database/schema';
+import { CreateDocumentDto } from './dto/documents.dto';
+import { sanitizeMarkdown } from './utils/markdown-sanitizer';
 
 @Injectable()
 export class DocumentsService {

@@ -19,7 +19,7 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { CreateDocumentDto, DocumentResponseDto } from './documents.dto';
+import { CreateDocumentDto, DocumentResponseDto } from './dto/documents.dto';
 import { DocumentsService } from './documents.service';
 
 @ApiTags('documents')

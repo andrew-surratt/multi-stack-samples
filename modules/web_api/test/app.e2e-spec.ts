@@ -3,12 +3,12 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types';
 import { AppModule } from './../src/app.module';
-import { EventsService } from './../src/events.service';
+import { EventsService } from './../src/events/events.service';
 import {
   DATABASE_POOL,
   DRIZZLE_DATABASE,
 } from './../src/database/database.module';
-import { DocumentsService } from './../src/documents.service';
+import { DocumentsService } from './../src/documents/documents.service';
 import { setupOpenApi } from './../src/openapi';
 
 describe('AppController (e2e)', () => {
@@ -35,11 +35,10 @@ describe('AppController (e2e)', () => {
         .mockResolvedValue([
           { type: 'web_api', id: 'created-id', message: 'hello' },
         ]),
-      listAfter: jest
-        .fn()
-        .mockResolvedValue([
-          { type: 'web_api', id: 'found-id', message: 'hello' },
-        ]),
+      listAfter: jest.fn().mockResolvedValue({
+        items: [{ type: 'web_api', id: 'found-id', message: 'hello' }],
+        nextCursor: null,
+      }),
     };
     documentsService = {
       create: jest.fn().mockResolvedValue(document),
@@ -109,13 +108,31 @@ describe('AppController (e2e)', () => {
       });
   });
 
-  it('GET /events?after=... returns matching events', () => {
+  it('GET /events?after=... returns a page of matching events', () => {
     return request(app.getHttpServer())
       .get('/events?after=1700000000000')
       .expect(200)
-      .expect([{ type: 'web_api', id: 'found-id', message: 'hello' }])
+      .expect({
+        items: [{ type: 'web_api', id: 'found-id', message: 'hello' }],
+        nextCursor: null,
+      })
       .then(() => {
-        expect(eventsService.listAfter).toHaveBeenCalledWith(1700000000000);
+        expect(eventsService.listAfter).toHaveBeenCalledWith(
+          1700000000000,
+          undefined,
+        );
+      });
+  });
+
+  it('GET /events passes the continuation cursor to the service', () => {
+    return request(app.getHttpServer())
+      .get('/events?after=1700000000000&cursor=next-page')
+      .expect(200)
+      .then(() => {
+        expect(eventsService.listAfter).toHaveBeenCalledWith(
+          1700000000000,
+          'next-page',
+        );
       });
   });
 
@@ -215,6 +232,11 @@ describe('AppController (e2e)', () => {
               name: 'after',
               in: 'query',
               required: true,
+            }),
+            expect.objectContaining({
+              name: 'cursor',
+              in: 'query',
+              required: false,
             }),
           ]),
         );

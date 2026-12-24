@@ -263,14 +263,8 @@ resource "aws_iam_role_policy" "events_table" {
     Statement = [{
       Effect = "Allow"
       Action = [
-        "dynamodb:BatchGetItem",
-        "dynamodb:BatchWriteItem",
-        "dynamodb:DeleteItem",
-        "dynamodb:GetItem",
         "dynamodb:PutItem",
-        "dynamodb:Query",
-        "dynamodb:Scan",
-        "dynamodb:UpdateItem"
+        "dynamodb:Query"
       ]
       Resource = var.events_table_arn
     }]

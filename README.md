@@ -6,13 +6,13 @@ Samples of multiple application stacks, with varying design patterns organized i
 - The Terraform root configures the AWS network and the web API in `main.tf` and `modules/`.
 - `modules/bootstrap_state/` creates the remote state bucket; `modules/bootstrap_resources/` manages the resource group and ECR repositories with remote state.
 - `modules/web_api/` and `modules/sqs_consumer/` contain the application image build contexts.
-- The SQS consumer's `uuid6` dependency is managed by `uv` in `modules/sqs_consumer/pyproject.toml` and `uv.lock`, and installed in its Lambda image at build time.
+- The SQS consumer dependencies are managed by `uv` in `modules/sqs_consumer/pyproject.toml` and `uv.lock`, and installed in its Lambda image at build time. Its `justfile` provides local dependency-install and test tasks.
 - `modules/dynamodb/` provides the shared DynamoDB events table used by both workloads.
 - `scripts/` contains Terraform lifecycle, image publishing, and live-test scripts.
 
 ## Shared DynamoDB events table
 
-The application root creates one on-demand DynamoDB table named `events` through `modules/dynamodb/`. Its string partition key is `type` and its string sort key is `id`; every item must provide both. The `web_api` ECS task and `sqs_consumer` Lambda both receive the table name through `EVENTS_TABLE_NAME` and have table-scoped IAM permissions for DynamoDB read/write operations.
+The application root creates one on-demand DynamoDB table named `events` through `modules/dynamodb/`. Its string partition key is `type` and its string sort key is `id`; every item must provide both. The `web_api` ECS task and `sqs_consumer` Lambda both receive the table name through `EVENTS_TABLE_NAME`. The API role can query and write the table; the Lambda role can only write items. Neither role permits DynamoDB scans.
 
 The module also supports an optional sort key and DynamoDB streams for other callers; it outputs the table name, ID, ARN, and stream metadata.
 
@@ -32,7 +32,7 @@ The database settings use `DATABASE_NAME` and `DATABASE_IAM_USERNAME` (defaults:
 
 The web API accepts messages at `POST /events` as a JSON array, for example `[ {"message": "hello"} ]`. Each message is stored in the shared DynamoDB table as a `web_api` item with a UUIDv7 `id` and the supplied `message`.
 
-`GET /events?after=<epoch-milliseconds>` returns an array of all table items, including SQS consumer events, whose UUIDv7 timestamp is strictly later than the supplied millisecond timestamp. The API paginates DynamoDB scans and returns results in chronological order.
+`GET /events?after=<epoch-milliseconds>` returns up to 10 table items, including `web_api` and SQS consumer events, whose UUIDv7 timestamp is strictly later than the supplied millisecond timestamp. Results are returned in chronological order as `{ "items": [...], "nextCursor": "..." }`; `nextCursor` is `null` when the results are complete. To continue, pass that opaque cursor as `cursor` while keeping the same `after` value, for example `GET /events?after=1700000000000&cursor=<nextCursor>`. Each DynamoDB query is limited to 10 items.
 
 ## Documents API
 
@@ -48,6 +48,8 @@ Interactive API documentation is available at `/api`, with the OpenAPI JSON docu
 - AWS credentials with access to the configured Terraform state backend and permission to call `sts:GetCallerIdentity`. The live runner does not apply or destroy infrastructure.
 - Node.js 20 and npm for local API development and live checks.
 - Docker with Buildx, ECR push permissions, and SSM parameter write access to publish both images and record their tags.
+
+The repository-wide unit-test runner requires Python 3 and installs `uv` and `just` automatically when they are not already available. The API test suites also require Node.js and npm.
 
 ## Configure
 
@@ -85,6 +87,61 @@ The plan, apply, and destroy scripts read the image tags from the environment-sp
 ## Application infrastructure
 
 The application scripts are in `scripts/`. Before planning, publish both images as described above; the plan script reads their tags from SSM, initializes the configured backend, validates the configuration, writes a saved plan, and prints it.
+
+### Architecture
+
+```mermaid
+flowchart LR
+  client[API clients]
+
+  subgraph aws[AWS account]
+    dns[Route 53 API alias]
+    cloudfront[CloudFront when PRIVATE=true<br/>HTTPS; US geo allowlist]
+    dns -->|PRIVATE=true| cloudfront
+    dns -->|PRIVATE=false| alb
+    cloudfront -->|HTTPS VPC origin| alb
+
+    ecr[ECR images<br/>repositories in bootstrap state]
+
+    subgraph vpc[VPC with public and private subnets]
+      alb[Application Load Balancer<br/>HTTPS with ACM; private/internal if PRIVATE=true,<br/>otherwise public]
+      api[ECS Fargate web_api service<br/>1-2 tasks; private subnets when PRIVATE=true,<br/>otherwise public subnets with public IP]
+      alb -->|forward to API over HTTP| api
+
+      igw[Internet Gateway<br/>attached to public subnets]
+      subgraph public[Public subnets]
+        db_bootstrap[One-off Fargate DB bootstrap<br/>temporary public IP]
+      end
+      subgraph private[Private subnets]
+        rds[Private PostgreSQL RDS<br/>IAM database authentication]
+        endpoints[VPC endpoints when private<br/>S3, ECR API/Docker, CloudWatch Logs]
+      end
+      api -->|IAM-authenticated SQL| rds
+      api -.-> endpoints
+      rds --> master_secret[RDS-managed master secret]
+      master_secret -->|bootstrap only| db_bootstrap
+      db_bootstrap -->|create app login and run migrations| rds
+    end
+
+    events[DynamoDB events table<br/>partition key: type; sort key: id]
+    scheduler[EventBridge Scheduler<br/>every 10 minutes]
+    sns[SNS topic]
+    queue[SQS app-updates queue]
+    dlq[SQS dead-letter queue]
+    consumer[Lambda image consumer]
+
+    scheduler --> sns --> queue --> consumer
+    queue -->|after 5 receives| dlq
+    consumer -->|PutItem| events
+    api -->|PutItem and Query| events
+    ecr -->|API image| api
+    ecr -->|API image for bootstrap| db_bootstrap
+    ecr -->|consumer image| consumer
+  end
+
+```
+
+With `PRIVATE=true` (the default), the API hostname aliases to CloudFront, which reaches the internal ALB through a VPC origin; the API tasks and RDS are private. With `PRIVATE=false`, Route 53 points directly to a public ALB and the API tasks run in public subnets. When `ENABLE_EPHEMERAL=false`, the VPC and DynamoDB table remain, while the application services and RDS are omitted. The database bootstrap task runs once before the API service and must complete successfully. The separate `bootstrap_state` state creates the remote S3 state bucket; `bootstrap_resources` creates the AWS Resource Group and ECR repositories.
 
 ```bash
 plan_file="production-$(date +%Y%m%d%H%M%S).tfplan"; bash ./scripts/plan-terraform.sh "$plan_file"; bash ./scripts/apply-terraform.sh "$plan_file" "$?"
@@ -134,3 +191,13 @@ npm run test:e2e
 ```
 
 The pull-request workflow currently installs dependencies and builds this API with Node.js 20; it does not run Terraform.
+
+## Local SQS consumer development
+
+From the SQS consumer directory, install its dependencies or run the unit tests with `just`:
+
+```bash
+cd modules/sqs_consumer
+just install
+just test
+```

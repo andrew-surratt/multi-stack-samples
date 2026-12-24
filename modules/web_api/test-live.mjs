@@ -58,7 +58,9 @@ function normalizeApiUrl(value) {
     url.search ||
     url.hash
   ) {
-    throw new Error('LIVE_TEST_API_URL must be an absolute HTTP or HTTPS base URL');
+    throw new Error(
+      'LIVE_TEST_API_URL must be an absolute HTTP or HTTPS base URL',
+    );
   }
 
   return url.toString().replace(/\/+$/, '');
@@ -67,7 +69,12 @@ function normalizeApiUrl(value) {
 export function loadLiveTestConfig(env = process.env) {
   return {
     apiUrl: normalizeApiUrl(env.LIVE_TEST_API_URL),
-    attempts: parseInteger(env.LIVE_TEST_ATTEMPTS, 'LIVE_TEST_ATTEMPTS', 12, false),
+    attempts: parseInteger(
+      env.LIVE_TEST_ATTEMPTS,
+      'LIVE_TEST_ATTEMPTS',
+      12,
+      false,
+    ),
     delaySeconds: parseInteger(
       env.LIVE_TEST_DELAY_SECONDS,
       'LIVE_TEST_DELAY_SECONDS',
@@ -79,7 +86,24 @@ export function loadLiveTestConfig(env = process.env) {
 
 function assertJsonArray(value, method, path) {
   if (!Array.isArray(value)) {
-    throw new Error(`${method} ${path} returned malformed response: expected a JSON array`);
+    throw new Error(
+      `${method} ${path} returned malformed response: expected a JSON array`,
+    );
+  }
+  return value;
+}
+
+function assertEventPage(value, method, path) {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    !Array.isArray(value.items) ||
+    (value.nextCursor !== null && typeof value.nextCursor !== 'string')
+  ) {
+    throw new Error(
+      `${method} ${path} returned malformed response: expected an event page`,
+    );
   }
   return value;
 }
@@ -92,7 +116,9 @@ function assertDocument(value, method, path) {
     typeof value.id !== 'string' ||
     value.id.length === 0
   ) {
-    throw new Error(`${method} ${path} returned malformed response: expected a document with an ID`);
+    throw new Error(
+      `${method} ${path} returned malformed response: expected a document with an ID`,
+    );
   }
   return value;
 }
@@ -102,7 +128,8 @@ export async function runLiveTests({
   attempts = 12,
   delaySeconds = 5,
   fetchImpl = fetch,
-  sleep = (milliseconds) => new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds)),
+  sleep = (milliseconds) =>
+    new Promise((resolveSleep) => setTimeout(resolveSleep, milliseconds)),
   now = () => Date.now(),
   log = console.log,
   warn = console.warn,
@@ -112,11 +139,18 @@ export async function runLiveTests({
     throw new Error('LIVE_TEST_ATTEMPTS must be a positive safe integer');
   }
   if (!Number.isSafeInteger(delaySeconds) || delaySeconds < 0) {
-    throw new Error('LIVE_TEST_DELAY_SECONDS must be a non-negative safe integer');
+    throw new Error(
+      'LIVE_TEST_DELAY_SECONDS must be a non-negative safe integer',
+    );
   }
 
-  async function request(method, path, { body, expectedStatus, parseJson = true }) {
-    const headers = body === undefined ? {} : { 'content-type': 'application/json' };
+  async function request(
+    method,
+    path,
+    { body, expectedStatus, parseJson = true },
+  ) {
+    const headers =
+      body === undefined ? {} : { 'content-type': 'application/json' };
     let response;
     try {
       response = await fetchImpl(new URL(path, `${baseUrl}/`), {
@@ -126,7 +160,9 @@ export async function runLiveTests({
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch (error) {
-      throw new Error(`${method} ${path} request failed: ${error.message}`, { cause: error });
+      throw new Error(`${method} ${path} request failed: ${error.message}`, {
+        cause: error,
+      });
     }
 
     const text = await response.text();
@@ -176,13 +212,28 @@ export async function runLiveTests({
     let lastError;
     for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
-        const events = assertJsonArray(
-          await request('GET', path, { expectedStatus: 200 }),
-          'GET',
-          path,
-        );
-        if (events.some((event) => event?.message === message)) {
-          return events;
+        let cursor;
+        const seenCursors = new Set();
+        while (true) {
+          const pagePath = cursor
+            ? `${path}&cursor=${encodeURIComponent(cursor)}`
+            : path;
+          const page = assertEventPage(
+            await request('GET', pagePath, { expectedStatus: 200 }),
+            'GET',
+            pagePath,
+          );
+          if (page.items.some((event) => event?.message === message)) {
+            return page.items;
+          }
+          if (!page.nextCursor) {
+            break;
+          }
+          if (seenCursors.has(page.nextCursor)) {
+            throw new Error('response repeated an event cursor');
+          }
+          seenCursors.add(page.nextCursor);
+          cursor = page.nextCursor;
         }
         lastError = new Error('response did not include the created event');
       } catch (error) {
@@ -205,12 +256,12 @@ export async function runLiveTests({
   const marker = `live-test-${eventTimestamp}-${randomUUID()}`;
   const eventsPath = `/events?after=${eventTimestamp}`;
 
-  const readyEvents = assertJsonArray(
+  const readyPage = assertEventPage(
     await retryJson('GET', eventsPath, 200),
     'GET',
     eventsPath,
   );
-  log(`GET /events is ready (${readyEvents.length} event(s))`);
+  log(`GET /events is ready (${readyPage.items.length} event(s))`);
 
   const createdEvents = assertJsonArray(
     await request('POST', '/events', {
@@ -221,7 +272,9 @@ export async function runLiveTests({
     '/events',
   );
   if (!createdEvents.some((event) => event?.message === marker)) {
-    throw new Error('POST /events response did not contain the unique test event');
+    throw new Error(
+      'POST /events response did not contain the unique test event',
+    );
   }
 
   await retryUntilEvent(eventsPath, marker);
@@ -244,7 +297,9 @@ export async function runLiveTests({
     documentId = createdDocument.id;
     cleanupNeeded = true;
     if (createdDocument.markdown !== initialMarkdown) {
-      throw new Error('POST /documents did not preserve the unique test content');
+      throw new Error(
+        'POST /documents did not preserve the unique test content',
+      );
     }
 
     const documents = assertJsonArray(
@@ -252,9 +307,13 @@ export async function runLiveTests({
       'GET',
       '/documents',
     );
-    const listedDocument = documents.find((document) => document?.id === documentId);
+    const listedDocument = documents.find(
+      (document) => document?.id === documentId,
+    );
     if (!listedDocument || listedDocument.markdown !== initialMarkdown) {
-      throw new Error('GET /documents did not return the created document and content');
+      throw new Error(
+        'GET /documents did not return the created document and content',
+      );
     }
 
     const readDocument = assertDocument(
@@ -264,8 +323,13 @@ export async function runLiveTests({
       'GET',
       `/documents/${documentId}`,
     );
-    if (readDocument.id !== documentId || readDocument.markdown !== initialMarkdown) {
-      throw new Error(`GET /documents/${documentId} returned unexpected document content`);
+    if (
+      readDocument.id !== documentId ||
+      readDocument.markdown !== initialMarkdown
+    ) {
+      throw new Error(
+        `GET /documents/${documentId} returned unexpected document content`,
+      );
     }
 
     const updatedDocument = assertDocument(
@@ -276,8 +340,13 @@ export async function runLiveTests({
       'PUT',
       `/documents/${documentId}`,
     );
-    if (updatedDocument.id !== documentId || updatedDocument.markdown !== updatedMarkdown) {
-      throw new Error(`PUT /documents/${documentId} did not return the updated content`);
+    if (
+      updatedDocument.id !== documentId ||
+      updatedDocument.markdown !== updatedMarkdown
+    ) {
+      throw new Error(
+        `PUT /documents/${documentId} did not return the updated content`,
+      );
     }
 
     const readUpdatedDocument = assertDocument(
@@ -288,7 +357,9 @@ export async function runLiveTests({
       `/documents/${documentId}`,
     );
     if (readUpdatedDocument.markdown !== updatedMarkdown) {
-      throw new Error(`GET /documents/${documentId} did not return the updated content`);
+      throw new Error(
+        `GET /documents/${documentId} did not return the updated content`,
+      );
     }
 
     await request('DELETE', `/documents/${encodeURIComponent(documentId)}`, {
@@ -305,13 +376,19 @@ export async function runLiveTests({
   } catch (error) {
     if (documentId && cleanupNeeded) {
       try {
-        await request('DELETE', `/documents/${encodeURIComponent(documentId)}`, {
-          expectedStatus: 204,
-          parseJson: false,
-        });
+        await request(
+          'DELETE',
+          `/documents/${encodeURIComponent(documentId)}`,
+          {
+            expectedStatus: 204,
+            parseJson: false,
+          },
+        );
         log(`Cleaned up document ${documentId} after a failed assertion`);
       } catch (cleanupError) {
-        warn(`Could not clean up document ${documentId}: ${cleanupError.message}`);
+        warn(
+          `Could not clean up document ${documentId}: ${cleanupError.message}`,
+        );
       }
     }
     throw error;

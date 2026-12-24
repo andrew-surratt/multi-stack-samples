@@ -248,14 +248,7 @@ resource "aws_iam_role_policy" "lambda_sqs_policy" {
       {
         Effect = "Allow"
         Action = [
-          "dynamodb:BatchGetItem",
-          "dynamodb:BatchWriteItem",
-          "dynamodb:DeleteItem",
-          "dynamodb:GetItem",
-          "dynamodb:PutItem",
-          "dynamodb:Query",
-          "dynamodb:Scan",
-          "dynamodb:UpdateItem"
+          "dynamodb:PutItem"
         ]
         Resource = var.events_table_arn
       },
