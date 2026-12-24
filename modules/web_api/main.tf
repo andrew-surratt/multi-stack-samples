@@ -157,9 +157,23 @@ module "ecs_service" {
   name        = "web_api"
   cluster_arn = var.ecs_cluster_arn
 
-  cpu              = 256
-  memory           = 512
-  desired_count    = local.task_desired_count
+  cpu                      = 256
+  memory                   = 512
+  desired_count            = local.task_desired_count
+  enable_autoscaling       = true
+  autoscaling_min_capacity = 1
+  autoscaling_max_capacity = 2
+  autoscaling_policies = {
+    cpu = {
+      policy_type = "TargetTrackingScaling"
+      target_tracking_scaling_policy_configuration = {
+        predefined_metric_specification = {
+          predefined_metric_type = "ECSServiceAverageCPUUtilization"
+        }
+        target_value = 70
+      }
+    }
+  }
   subnet_ids       = local.subnet_ids
   vpc_id           = var.vpc_id
   assign_public_ip = var.private ? false : true

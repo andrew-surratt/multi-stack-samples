@@ -17,7 +17,7 @@ module "cluster" {
   default_capacity_provider_strategy = {
     FARGATE = {
       weight = 50
-      base   = 20
+      base   = 1
     }
     FARGATE_SPOT = {
       weight = 50
