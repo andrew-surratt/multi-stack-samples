@@ -96,6 +96,7 @@ module "database_bootstrap" {
   database_resource_id   = module.rds[0].resource_id
   master_user_secret_arn = module.rds[0].master_user_secret_arn
   container_image        = "${data.aws_ecr_repository.api.repository_url}:${var.ECR_IMAGE_TAG}"
+  ecr_repository_arn     = data.aws_ecr_repository.api.arn
 
   depends_on = [
     module.rds,

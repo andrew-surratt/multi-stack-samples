@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { Signer } from '@aws-sdk/rds-signer';
 import { Pool } from 'pg';
 
@@ -7,6 +8,15 @@ export interface DatabaseConnectionConfig {
   database: string;
   username: string;
   region: string;
+}
+
+export function databaseSslConfig() {
+  const caBundlePath = process.env.RDS_CA_BUNDLE_PATH;
+
+  return {
+    ...(caBundlePath ? { ca: readFileSync(caBundlePath) } : {}),
+    rejectUnauthorized: true,
+  };
 }
 
 export function createIamDatabasePool(config: DatabaseConnectionConfig): Pool {
@@ -23,7 +33,7 @@ export function createIamDatabasePool(config: DatabaseConnectionConfig): Pool {
     database: config.database,
     user: config.username,
     password: () => signer.getAuthToken(),
-    ssl: { rejectUnauthorized: true },
+    ssl: databaseSslConfig(),
     max: 4,
   });
 }

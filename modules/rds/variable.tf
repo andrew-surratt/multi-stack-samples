@@ -40,6 +40,12 @@ variable "engine_version" {
   default     = null
 }
 
+variable "family" {
+  description = "RDS parameter group family"
+  type        = string
+  default     = "postgres18"
+}
+
 variable "instance_class" {
   description = "RDS instance class"
   type        = string

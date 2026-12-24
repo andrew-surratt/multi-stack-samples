@@ -12,6 +12,7 @@ module "rds" {
 
   identifier = var.identifier
 
+  family              = var.family
   engine              = var.engine
   engine_version      = var.engine_version
   instance_class      = var.instance_class

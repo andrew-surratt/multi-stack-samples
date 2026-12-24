@@ -62,3 +62,8 @@ variable "container_image" {
   description = "Web API container image containing the Drizzle migrations"
   type        = string
 }
+
+variable "ecr_repository_arn" {
+  description = "ARN of the ECR repository containing the bootstrap container image"
+  type        = string
+}

@@ -1,5 +1,8 @@
 import { Pool } from 'pg';
-import { databaseConnectionConfigFromEnvironment } from './database.connection';
+import {
+  databaseConnectionConfigFromEnvironment,
+  databaseSslConfig,
+} from './database.connection';
 
 function quoteIdentifier(identifier: string): string {
   return `"${identifier.replace(/"/g, '""')}"`;
@@ -21,7 +24,7 @@ async function bootstrapDatabase(): Promise<void> {
     database: config.database,
     user: adminUser,
     password: adminPassword,
-    ssl: { rejectUnauthorized: true },
+    ssl: databaseSslConfig(),
     max: 1,
   });
 
@@ -40,6 +43,7 @@ async function bootstrapDatabase(): Promise<void> {
     await pool.query(`ALTER ROLE ${role} WITH LOGIN`);
     await pool.query(`GRANT rds_iam TO ${role}`);
     await pool.query(`GRANT CONNECT ON DATABASE ${database} TO ${role}`);
+    await pool.query(`GRANT CREATE ON DATABASE ${database} TO ${role}`);
     await pool.query(`GRANT USAGE, CREATE ON SCHEMA public TO ${role}`);
     console.log(`Configured IAM database role ${config.username}`);
   } finally {
