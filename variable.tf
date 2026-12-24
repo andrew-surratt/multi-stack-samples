@@ -20,12 +20,6 @@ variable "OWNER" {
   sensitive   = true
 }
 
-variable "PRIVATE" {
-  description = "Set to true to place resources in private subnets when possible (recommended); false to use public subnets (for development or testing)"
-  type        = bool
-  default     = true
-}
-
 variable "ENABLE_EPHEMERAL" {
   description = "Set to true to spin up ephemeral resources; false to tear them down"
   type        = bool

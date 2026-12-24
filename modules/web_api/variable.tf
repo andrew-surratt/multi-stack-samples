@@ -8,12 +8,6 @@ variable "environment" {
   type        = string
 }
 
-variable "private" {
-  description = "Whether the resources should be created in the private subnet"
-  type        = bool
-  default     = true
-}
-
 variable "region" {
   description = "AWS Region"
   type        = string
@@ -29,18 +23,8 @@ variable "subdomain" {
   type        = string
 }
 
-variable "public_subnet_ids" {
-  description = "Public Subnet IDs"
-  type        = list(string)
-}
-
 variable "private_subnet_ids" {
   description = "Private Subnet IDs"
-  type        = list(string)
-}
-
-variable "private_route_table_ids" {
-  description = "Private Route Table IDs"
   type        = list(string)
 }
 

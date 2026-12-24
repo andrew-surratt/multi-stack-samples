@@ -1,7 +1,3 @@
-locals {
-  subnet_ids = var.private ? var.private_subnet_ids : var.public_subnet_ids
-}
-
 data "aws_acm_certificate" "acm_certificate" {
   domain      = var.domain
   statuses    = ["ISSUED"]
@@ -18,8 +14,8 @@ module "alb" {
   enable_deletion_protection = false
 
   vpc_id   = var.vpc_id
-  subnets  = local.subnet_ids
-  internal = var.private
+  subnets  = var.private_subnet_ids
+  internal = true
 
   security_group_ingress_rules = {
     all_http = {

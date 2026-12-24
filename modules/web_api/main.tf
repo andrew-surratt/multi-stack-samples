@@ -7,7 +7,7 @@ locals {
   fq_domain               = "${var.subdomain}.${var.domain}"
   cf_origin_id            = "web-api-${var.application_name}-${var.environment}"
   cf_vpc_origin_id        = "vpc-web-api-${var.application_name}-${var.environment}"
-  subnet_ids              = var.private ? var.private_subnet_ids : var.public_subnet_ids
+  subnet_ids              = var.private_subnet_ids
 }
 
 data "aws_partition" "current" {}
@@ -30,27 +30,14 @@ resource "aws_route53_record" "route53_record" {
   type    = "A"
   zone_id = data.aws_route53_zone.route53_hosted_zone.zone_id
 
-  dynamic "alias" {
-    for_each = var.private ? [1] : []
-    content {
-      name                   = aws_cloudfront_distribution.web_api[0].domain_name
-      zone_id                = aws_cloudfront_distribution.web_api[0].hosted_zone_id
-      evaluate_target_health = false
-    }
-  }
-
-  dynamic "alias" {
-    for_each = var.private ? [] : [1]
-    content {
-      name                   = var.alb_dns_name
-      zone_id                = var.alb_zone_id
-      evaluate_target_health = false
-    }
+  alias {
+    name                   = aws_cloudfront_distribution.web_api.domain_name
+    zone_id                = aws_cloudfront_distribution.web_api.hosted_zone_id
+    evaluate_target_health = false
   }
 }
 
 resource "aws_cloudfront_vpc_origin" "alb" {
-  count = var.private ? 1 : 0
   vpc_origin_endpoint_config {
     name                   = local.cf_vpc_origin_id
     arn                    = var.alb_arn
@@ -68,8 +55,6 @@ resource "aws_cloudfront_vpc_origin" "alb" {
 }
 
 resource "aws_cloudfront_distribution" "web_api" {
-  count = var.private ? 1 : 0
-
   enabled         = true
   is_ipv6_enabled = true
   price_class     = "PriceClass_100"
@@ -81,7 +66,7 @@ resource "aws_cloudfront_distribution" "web_api" {
     domain_name = var.alb_dns_name
     origin_id   = local.cf_origin_id
     vpc_origin_config {
-      vpc_origin_id = aws_cloudfront_vpc_origin.alb[0].id
+      vpc_origin_id = aws_cloudfront_vpc_origin.alb.id
     }
   }
 
@@ -176,7 +161,7 @@ module "ecs_service" {
   }
   subnet_ids       = local.subnet_ids
   vpc_id           = var.vpc_id
-  assign_public_ip = var.private ? false : true
+  assign_public_ip = false
 
   tasks_iam_role_name                = local.task_iam_role_name
   tasks_iam_role_use_name_prefix     = false
@@ -283,74 +268,4 @@ resource "aws_iam_role_policy" "rds_connect" {
       Resource = "arn:${data.aws_partition.current.partition}:rds-db:${var.region}:${data.aws_caller_identity.current.account_id}:dbuser:${var.database_resource_id}/${var.database_username}"
     }]
   })
-}
-
-resource "aws_security_group" "vpc_endpoints" {
-  count       = var.private ? 1 : 0
-  name        = "vpc-endpoints-${var.application_name}-${var.environment}"
-  description = "VPC Endpoint Security Group"
-  vpc_id      = var.vpc_id
-}
-
-resource "aws_vpc_security_group_ingress_rule" "allow_tls_ipv4" {
-  count             = var.private ? 1 : 0
-  security_group_id = aws_security_group.vpc_endpoints[0].id
-  cidr_ipv4         = "0.0.0.0/0"
-  ip_protocol       = "tcp"
-  from_port         = 443
-  to_port           = 443
-}
-
-resource "aws_vpc_endpoint" "s3" {
-  count             = var.private ? 1 : 0
-  vpc_id            = var.vpc_id
-  service_name      = "com.amazonaws.${var.region}.s3"
-  vpc_endpoint_type = "Gateway"
-  route_table_ids   = var.private_route_table_ids
-
-  tags = {
-    Name = "s3-${var.application_name}-${var.environment}"
-  }
-}
-
-resource "aws_vpc_endpoint" "ecr_dkr" {
-  count               = var.private ? 1 : 0
-  vpc_id              = var.vpc_id
-  service_name        = "com.amazonaws.${var.region}.ecr.dkr"
-  vpc_endpoint_type   = "Interface"
-  private_dns_enabled = true
-  security_group_ids  = [aws_security_group.vpc_endpoints[0].id]
-  subnet_ids          = [var.private_subnet_ids[0]]
-
-  tags = {
-    Name = "ecr-dkr-${var.application_name}-${var.environment}"
-  }
-}
-
-resource "aws_vpc_endpoint" "ecr_api" {
-  count               = var.private ? 1 : 0
-  vpc_id              = var.vpc_id
-  service_name        = "com.amazonaws.${var.region}.ecr.api"
-  vpc_endpoint_type   = "Interface"
-  private_dns_enabled = true
-  security_group_ids  = [aws_security_group.vpc_endpoints[0].id]
-  subnet_ids          = [var.private_subnet_ids[0]]
-
-  tags = {
-    Name = "ecr-api-${var.application_name}-${var.environment}"
-  }
-}
-
-resource "aws_vpc_endpoint" "logs_api" {
-  count               = var.private ? 1 : 0
-  vpc_id              = var.vpc_id
-  service_name        = "com.amazonaws.${var.region}.logs"
-  vpc_endpoint_type   = "Interface"
-  private_dns_enabled = true
-  security_group_ids  = [aws_security_group.vpc_endpoints[0].id]
-  subnet_ids          = [var.private_subnet_ids[0]]
-
-  tags = {
-    Name = "logs-${var.application_name}-${var.environment}"
-  }
 }

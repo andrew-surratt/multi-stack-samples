@@ -22,7 +22,7 @@ When `ENABLE_EPHEMERAL=true`, the application root also provisions a private Pos
 
 After RDS is available, Terraform runs a one-off Fargate task using the same API image as the deployment. It uses the managed master secret only to create the configured PostgreSQL login, grant it `rds_iam`, and grant `CONNECT`, `USAGE`, and `CREATE` on the application database schema. The bootstrap task then uses its task role's narrowly scoped `rds-db:connect` permission to apply the Drizzle migrations. Terraform waits for successful migration completion before creating the `web_api` service; a failed bootstrap or migration fails the apply.
 
-The bootstrap task runs in a public subnet with a temporary public IP because this VPC has no NAT gateway and its private-subnet endpoints are created with the API. It has no inbound security-group rules; its security group is allowed to connect to the private RDS instance. Its execution role can pull the API image from its specific ECR repository, read only the RDS-managed master secret, and write to its short-retention CloudWatch log group; the separate task role can only connect to the configured PostgreSQL login. The master secret is injected into the bootstrap container only and is never provided to `web_api`.
+The bootstrap task runs in a private subnet without a public IP. The network module creates VPC endpoints for ECR, S3, CloudWatch Logs, and Secrets Manager before the task runs, so it can pull the API image, write logs, and retrieve the RDS-managed master secret without a NAT gateway. It has no inbound security-group rules; its security group is allowed to connect to the private RDS instance. Its execution role can pull the API image from its specific ECR repository, read only the RDS-managed master secret, and write to its short-retention CloudWatch log group; the separate task role can only connect to the configured PostgreSQL login. The master secret is injected into the bootstrap container only and is never provided to `web_api`.
 
 The Terraform apply identity needs `ecs:RunTask`, `ecs:DescribeTasks`, and `iam:PassRole` for both bootstrap task roles. The `web_api` task receives only non-secret `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, and `DATABASE_USERNAME` settings; its role can connect only as that PostgreSQL login and the application generates fresh IAM tokens for new connections with TLS certificate verification enabled. Event writes and reads remain on the shared DynamoDB table.
 
@@ -96,28 +96,28 @@ flowchart LR
 
   subgraph aws[AWS account]
     dns[Route 53 API alias]
-    cloudfront[CloudFront when PRIVATE=true<br/>HTTPS; US geo allowlist]
-    dns -->|PRIVATE=true| cloudfront
-    dns -->|PRIVATE=false| alb
+    cloudfront[CloudFront<br/>HTTPS; US geo allowlist]
+    dns --> cloudfront
     cloudfront -->|HTTPS VPC origin| alb
 
     ecr[ECR images<br/>repositories in bootstrap state]
 
     subgraph vpc[VPC with public and private subnets]
-      alb[Application Load Balancer<br/>HTTPS with ACM; private/internal if PRIVATE=true,<br/>otherwise public]
-      api[ECS Fargate web_api service<br/>1-2 tasks; private subnets when PRIVATE=true,<br/>otherwise public subnets with public IP]
-      alb -->|forward to API over HTTP| api
-
       igw[Internet Gateway<br/>attached to public subnets]
       subgraph public[Public subnets]
-        db_bootstrap[One-off Fargate DB bootstrap<br/>temporary public IP]
+        no_public_workloads[No workloads]
       end
       subgraph private[Private subnets]
+        alb[Internal Application Load Balancer<br/>HTTPS with ACM]
+        api[ECS Fargate web_api service<br/>1-2 tasks; no public IP]
+        db_bootstrap[One-off Fargate DB bootstrap<br/>no public IP]
+        alb -->|forward to API over HTTP| api
         rds[Private PostgreSQL RDS<br/>IAM database authentication]
-        endpoints[VPC endpoints when private<br/>S3, ECR API/Docker, CloudWatch Logs]
+        endpoints[VPC endpoints<br/>S3, ECR API/Docker, CloudWatch Logs, Secrets Manager]
       end
       api -->|IAM-authenticated SQL| rds
       api -.-> endpoints
+      db_bootstrap -.-> endpoints
       rds --> master_secret[RDS-managed master secret]
       master_secret -->|bootstrap only| db_bootstrap
       db_bootstrap -->|create app login and run migrations| rds
@@ -141,7 +141,7 @@ flowchart LR
 
 ```
 
-With `PRIVATE=true` (the default), the API hostname aliases to CloudFront, which reaches the internal ALB through a VPC origin; the API tasks and RDS are private. With `PRIVATE=false`, Route 53 points directly to a public ALB and the API tasks run in public subnets. When `ENABLE_EPHEMERAL=false`, the VPC and DynamoDB table remain, while the application services and RDS are omitted. The database bootstrap task runs once before the API service and must complete successfully. The separate `bootstrap_state` state creates the remote S3 state bucket; `bootstrap_resources` creates the AWS Resource Group and ECR repositories.
+The API hostname aliases to CloudFront, which reaches the internal ALB through a VPC origin; the API tasks, database bootstrap task, and RDS use private subnets. The network module creates VPC endpoints for S3, ECR, CloudWatch Logs, and Secrets Manager before the bootstrap task runs, so the task has no public IP or NAT dependency. When `ENABLE_EPHEMERAL=false`, the VPC and DynamoDB table remain, while the application services, VPC endpoints, and RDS are omitted. The database bootstrap task runs once before the API service and must complete successfully. The separate `bootstrap_state` state creates the remote S3 state bucket; `bootstrap_resources` creates the AWS Resource Group and ECR repositories.
 
 ```bash
 plan_file="production-$(date +%Y%m%d%H%M%S).tfplan"; bash ./scripts/plan-terraform.sh "$plan_file"; bash ./scripts/apply-terraform.sh "$plan_file" "$?"
@@ -167,7 +167,7 @@ Select the deployment and backend settings in `.prod.env`, or point `PROD_ENV_FI
 PROD_ENV_FILE=/path/to/staging.env LIVE_TEST_ATTEMPTS=20 LIVE_TEST_DELAY_SECONDS=3 bash ./scripts/test-live.sh
 ```
 
-The suite checks event readiness and the event POST/GET round trip, then creates, lists, reads, updates, and deletes a uniquely marked document. The event check leaves one test event in DynamoDB; documents are deleted on success, and cleanup is attempted if a later document assertion fails. The API must be reachable over HTTPS from the machine running the check. When `TF_VAR_PRIVATE=true`, CloudFront geographic restrictions may block hosted runners. Retry behavior can be adjusted with `LIVE_TEST_ATTEMPTS` and `LIVE_TEST_DELAY_SECONDS`.
+The suite checks event readiness and the event POST/GET round trip, then creates, lists, reads, updates, and deletes a uniquely marked document. The event check leaves one test event in DynamoDB; documents are deleted on success, and cleanup is attempted if a later document assertion fails. The API must be reachable over HTTPS from the machine running the check. CloudFront geographic restrictions may block hosted runners. Retry behavior can be adjusted with `LIVE_TEST_ATTEMPTS` and `LIVE_TEST_DELAY_SECONDS`.
 
 ### GitHub Actions live checks
 

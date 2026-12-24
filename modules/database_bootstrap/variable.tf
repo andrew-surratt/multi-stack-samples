@@ -18,8 +18,8 @@ variable "ecs_cluster_arn" {
   type        = string
 }
 
-variable "public_subnet_ids" {
-  description = "Public subnet IDs used to provide temporary outbound internet access to the bootstrap task"
+variable "private_subnet_ids" {
+  description = "Private subnet IDs used by the bootstrap task"
   type        = list(string)
 }
 

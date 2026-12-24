@@ -8,6 +8,16 @@ variable "environment" {
   type        = string
 }
 
+variable "region" {
+  description = "AWS Region"
+  type        = string
+}
+
+variable "create_vpc_endpoints" {
+  description = "Whether to create VPC endpoints for private workloads"
+  type        = bool
+}
+
 variable "vpc_cidr" {
   description = "VPC CIDR Block"
   type        = string

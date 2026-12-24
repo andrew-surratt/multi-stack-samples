@@ -145,7 +145,7 @@ resource "terraform_data" "run" {
     var.database_username,
     var.database_resource_id,
     var.container_image,
-    join(",", var.public_subnet_ids),
+    join(",", var.private_subnet_ids),
     var.security_group_id
   ]
 
@@ -166,9 +166,9 @@ resource "terraform_data" "run" {
         --launch-type FARGATE \
         --network-configuration '${jsonencode({
     awsvpcConfiguration = {
-      subnets        = var.public_subnet_ids
+      subnets        = var.private_subnet_ids
       securityGroups = [var.security_group_id]
-      assignPublicIp = "ENABLED"
+      assignPublicIp = "DISABLED"
     }
 })}' \
         --output json)"

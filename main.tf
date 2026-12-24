@@ -4,9 +4,11 @@ locals {
 }
 
 module "network" {
-  source           = "./modules/network"
-  environment      = var.ENVIRONMENT
-  application_name = var.APPLICATION_NAME
+  source               = "./modules/network"
+  environment          = var.ENVIRONMENT
+  application_name     = var.APPLICATION_NAME
+  region               = var.REGION
+  create_vpc_endpoints = var.ENABLE_EPHEMERAL
 }
 
 module "events_table" {
@@ -38,8 +40,6 @@ module "alb" {
   application_name   = var.APPLICATION_NAME
   environment        = var.ENVIRONMENT
   domain             = var.DOMAIN
-  private            = var.PRIVATE
-  public_subnet_ids  = module.network.public_subnet_ids
   private_subnet_ids = module.network.private_subnet_ids
   vpc_id             = module.network.vpc_id
 
@@ -83,11 +83,12 @@ module "database_bootstrap" {
   count  = var.ENABLE_EPHEMERAL ? 1 : 0
   source = "./modules/database_bootstrap"
 
-  application_name       = var.APPLICATION_NAME
-  environment            = var.ENVIRONMENT
-  region                 = var.REGION
-  ecs_cluster_arn        = module.ecs_cluster[0].cluster_arn
-  public_subnet_ids      = module.network.public_subnet_ids
+  application_name = var.APPLICATION_NAME
+  environment      = var.ENVIRONMENT
+  region           = var.REGION
+  ecs_cluster_arn  = module.ecs_cluster[0].cluster_arn
+
+  private_subnet_ids     = module.network.private_subnet_ids
   security_group_id      = aws_security_group.database_bootstrap[0].id
   database_host          = module.rds[0].endpoint
   database_port          = module.rds[0].port
@@ -119,10 +120,7 @@ module "web_api" {
   domain                   = var.DOMAIN
   subdomain                = "api"
   ecr_image_url            = "${data.aws_ecr_repository.api.repository_url}:${var.ECR_IMAGE_TAG}"
-  private                  = var.PRIVATE
-  public_subnet_ids        = module.network.public_subnet_ids
   private_subnet_ids       = module.network.private_subnet_ids
-  private_route_table_ids  = module.network.private_route_table_ids
   vpc_id                   = module.network.vpc_id
   alb_listener_arn         = module.alb[0].listener_arn
   alb_security_group_id    = module.alb[0].security_group_id
