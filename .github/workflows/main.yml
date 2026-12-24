@@ -131,3 +131,9 @@ jobs:
           TF_BACKEND_BUCKET: ${{ secrets.TF_BACKEND_BUCKET }}
           TF_BACKEND_KEY: ${{ secrets.TF_BACKEND_KEY }}
         run: scripts/apply-terraform.sh "$RUNNER_TEMP/production.tfplan" "$PLAN_STATUS" --approved
+
+  live-api-tests:
+    needs: deploy
+    uses: ./.github/workflows/live-api-tests.yml
+    with:
+      environment: production

@@ -58,29 +58,23 @@ if [[ $caller_account != "$deployed_account" ]]; then
   exit 1
 fi
 
+api_host=${api_url#https://}
+api_host=${api_host%/}
+if [[ ! $api_host =~ ^[[:alnum:].-]+\.?$ ]]; then
+  printf 'Invalid API hostname in Terraform output\n' >&2
+  exit 1
+fi
+
 export LIVE_TEST_REGION="$deployed_region"
-export LIVE_TEST_API_URL="$api_url"
+export LIVE_TEST_API_URL="https://${api_host}"
 printf 'Verified AWS account %s and region %s\n' "$deployed_account" "$deployed_region"
 
-failed=0
-for check in \
-  "$root/modules/web_api/test-live.sh"; do
-  name=${check#"$root/modules/"}
-  name=${name%/test-live.sh}
-  printf '\n== %s live check ==\n' "$name"
-  if [[ ! -x $check ]]; then
-    printf 'Required live check is missing or not executable: %s\n' "$check" >&2
-    failed=1
-  elif "$check"; then
-    printf '%s live check passed\n' "$name"
-  else
-    status=$?
-    printf '%s live check failed (exit %s)\n' "$name" "$status" >&2
-    failed=1
-  fi
-done
-
-if (( failed )); then
+printf '\n== web_api live check ==\n'
+if npm --prefix "$root/modules/web_api" run test:live; then
+  printf 'web_api live check passed\n'
+else
+  status=$?
+  printf 'web_api live check failed (exit %s)\n' "$status" >&2
   printf '\nLive environment checks failed\n' >&2
   exit 1
 fi

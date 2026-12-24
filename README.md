@@ -45,10 +45,9 @@ Interactive API documentation is available at `/api`, with the OpenAPI JSON docu
 ## Prerequisites
 
 - Terraform `~> 1.15.8` and AWS CLI for infrastructure and live checks.
-- AWS credentials with access to the configured backend and permissions required by the operations you run. The application AWS provider uses the normal AWS credential chain.
-- Node.js 20 and npm for local API development and tests.
+- AWS credentials with access to the configured Terraform state backend and permission to call `sts:GetCallerIdentity`. The live runner does not apply or destroy infrastructure.
+- Node.js 20 and npm for local API development and live checks.
 - Docker with Buildx, ECR push permissions, and SSM parameter write access to publish both images and record their tags.
-- `curl` for the live API check.
 
 ## Configure
 
@@ -97,13 +96,30 @@ To initialize without planning, run `bash ./scripts/init-terraform.sh`. To destr
 
 ## Live check
 
-Run the deployed API check with:
+Run the deployed API check with Node.js 20, npm, Terraform, and AWS CLI credentials configured:
 
 ```bash
 bash ./scripts/test-live.sh
 ```
 
-The runner initializes the application backend, reads `aws_account_id`, `aws_region`, and `api_url` from application state, and verifies that the active AWS identity and `TF_VAR_REGION` match the deployment. Apply the current application configuration once before the first run so those outputs exist. It retries `GET /events?after=...`, posts a uniquely marked test event to `POST /events`, and retries the GET until that event appears. Each successful run writes one test item to DynamoDB. The check requires Terraform, AWS CLI permission for `sts:GetCallerIdentity`, and `curl`; it does not apply or destroy infrastructure or inspect bootstrap state. When `TF_VAR_PRIVATE=true`, run it from a location allowed by the CloudFront geographic restriction. Retry behavior can be adjusted with `LIVE_TEST_ATTEMPTS` and `LIVE_TEST_DELAY_SECONDS`.
+The runner initializes the application backend, reads `aws_account_id`, `aws_region`, and `api_url` from application state, and verifies that the active AWS identity and `TF_VAR_REGION` match the deployment. Apply the current application configuration once before the first run so those outputs exist. It delegates the checks to the shared Node suite and does not apply or destroy infrastructure or inspect bootstrap state.
+
+Select the deployment and backend settings in `.prod.env`, or point `PROD_ENV_FILE` at a different trusted environment file. For example:
+
+```bash
+PROD_ENV_FILE=/path/to/staging.env LIVE_TEST_ATTEMPTS=20 LIVE_TEST_DELAY_SECONDS=3 bash ./scripts/test-live.sh
+```
+
+The suite checks event readiness and the event POST/GET round trip, then creates, lists, reads, updates, and deletes a uniquely marked document. The event check leaves one test event in DynamoDB; documents are deleted on success, and cleanup is attempted if a later document assertion fails. The API must be reachable over HTTPS from the machine running the check. When `TF_VAR_PRIVATE=true`, CloudFront geographic restrictions may block hosted runners. Retry behavior can be adjusted with `LIVE_TEST_ATTEMPTS` and `LIVE_TEST_DELAY_SECONDS`.
+
+### GitHub Actions live checks
+
+`.github/workflows/live-api-tests.yml` supports manual dispatch with a selected GitHub Environment and reusable invocation. `.github/workflows/main.yml` calls it after the production deployment succeeds. Configure each GitHub Environment with these values:
+
+- Variables: `AWS_REGION`, `AWS_LIVE_TEST_ROLE_ARN`; optionally `DEPLOYMENT` when the Terraform deployment name differs from the GitHub Environment name, `TF_BACKEND_REGION` when the state bucket is in a different region, and `LIVE_TEST_ATTEMPTS`/`LIVE_TEST_DELAY_SECONDS` to override retry defaults.
+- Secrets: `TF_BACKEND_BUCKET` and `TF_BACKEND_KEY` for that deployment's application Terraform state.
+
+The role in `AWS_LIVE_TEST_ROLE_ARN` must trust this repository's GitHub OIDC identity and allow the runner to read the configured state bucket and object (`s3:ListBucket`, `s3:GetBucketLocation`, and `s3:GetObject`). The workflow grants only repository read and OIDC-token permissions; the AWS role should not allow state writes, infrastructure changes, or apply/destroy operations. The runner verifies identity with `sts:GetCallerIdentity` and uses the selected environment's configured region. Hosted runner reachability may still be blocked by CloudFront geographic restrictions.
 
 ## Local API development
 

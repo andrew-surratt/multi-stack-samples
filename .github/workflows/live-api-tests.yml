@@ -1,0 +1,61 @@
+name: Live API Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment containing the deployed API configuration
+        required: true
+        type: environment
+  workflow_call:
+    inputs:
+      environment:
+        description: GitHub environment containing the deployed API configuration
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  live-api-tests:
+    name: Verify ${{ inputs.environment }} API
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_LIVE_TEST_ROLE_ARN: ${{ vars.AWS_LIVE_TEST_ROLE_ARN }}
+      DEPLOYMENT: ${{ vars.DEPLOYMENT || inputs.environment }}
+      TF_BACKEND_BUCKET: ${{ secrets.TF_BACKEND_BUCKET }}
+      TF_BACKEND_KEY: ${{ secrets.TF_BACKEND_KEY }}
+      TF_BACKEND_REGION: ${{ vars.TF_BACKEND_REGION || vars.AWS_REGION }}
+      TF_VAR_REGION: ${{ vars.AWS_REGION }}
+      LIVE_TEST_ATTEMPTS: ${{ vars.LIVE_TEST_ATTEMPTS || '12' }}
+      LIVE_TEST_DELAY_SECONDS: ${{ vars.LIVE_TEST_DELAY_SECONDS || '5' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20.x
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.15.8
+          terraform_wrapper: false
+      - name: Validate live-test configuration
+        run: |
+          : "${AWS_REGION:?Configure the AWS_REGION environment variable}"
+          : "${AWS_LIVE_TEST_ROLE_ARN:?Configure the AWS_LIVE_TEST_ROLE_ARN environment variable}"
+          : "${DEPLOYMENT:?Configure DEPLOYMENT or use the GitHub environment name}"
+          : "${TF_BACKEND_BUCKET:?Configure the TF_BACKEND_BUCKET environment secret}"
+          : "${TF_BACKEND_KEY:?Configure the TF_BACKEND_KEY environment secret}"
+          : "${TF_BACKEND_REGION:?Configure TF_BACKEND_REGION or AWS_REGION}"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_LIVE_TEST_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: LiveAPI-${{ github.run_id }}
+      - name: Run deployed API checks
+        run: bash ./scripts/test-live.sh

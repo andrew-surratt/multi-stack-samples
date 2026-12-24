@@ -26,7 +26,7 @@ case ${1:-} in
     case $output_name in
       aws_account_id) printf '%s' "${DEPLOYED_ACCOUNT:-123456789012}" ;;
       aws_region) printf '%s' "${DEPLOYED_REGION:-us-east-1}" ;;
-      api_url) printf '%s' 'api.example.com' ;;
+      api_url) printf '%s' "${API_URL:-api.example.com}" ;;
       network_vpc_id) printf '%s' 'vpc-123' ;;
       network_vpc_name) printf '%s' 'vpc-sample-production' ;;
       network_vpc_cidr) printf '%s' '10.0.0.0/16' ;;
@@ -88,76 +88,32 @@ case ${2:-} in
 esac
 STUB
 
-cat > "$tmp/bin/curl" <<'STUB'
+cat > "$tmp/bin/npm" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
 
-output_file=''
-url=''
-method=GET
-payload=''
+printf 'npm' >> "$NPM_LOG"
 while (($#)); do
-  case $1 in
-    --connect-timeout|--max-time|--output|--write-out|--request|--header|--data)
-      option=$1
-      value=$2
-      shift 2
-      case $option in
-        --output) output_file=$value ;;
-        --request) method=$value ;;
-        --data) payload=$value ;;
-      esac
-      ;;
-    --silent|--show-error) shift ;;
-    *) url=$1; shift ;;
-  esac
+  printf ' <%s>' "$1" >> "$NPM_LOG"
+  shift
 done
-
-attempt=0
-if [[ -f ${CURL_STATE_FILE:-} ]]; then read -r attempt < "$CURL_STATE_FILE"; fi
-attempt=$((attempt + 1))
-printf '%s\n' "$attempt" > "$CURL_STATE_FILE"
-printf 'curl <%s> <%s> <%s>\n' "$method" "$url" "$payload" >> "$CURL_LOG"
-
-if (( attempt <= ${CURL_FAIL_ATTEMPTS:-0} )); then
-  status=503
-  body='not ready'
-else
-  if [[ $method == POST ]]; then
-    status=${CURL_POST_STATUS:-201}
-    body=$payload
-    printf '%s' "$payload" > "$CURL_POST_FILE"
-  else
-    status=${CURL_STATUS:-200}
-    if [[ ${CURL_BODY+x} ]]; then
-      body=$CURL_BODY
-    elif [[ -f $CURL_POST_FILE ]]; then
-      body=$(<"$CURL_POST_FILE")
-    else
-      body='[]'
-    fi
-  fi
-fi
-printf '%s' "$body" > "$output_file"
-printf '%s' "$status"
-if [[ ${CURL_EXIT:-0} != 0 ]]; then exit "$CURL_EXIT"; fi
+printf ' [LIVE_TEST_API_URL=%s] [LIVE_TEST_ATTEMPTS=%s] [LIVE_TEST_DELAY_SECONDS=%s]\n' \
+  "${LIVE_TEST_API_URL:-}" "${LIVE_TEST_ATTEMPTS:-}" "${LIVE_TEST_DELAY_SECONDS:-}" >> "$NPM_LOG"
+exit "${NPM_EXIT:-0}"
 STUB
 
-chmod +x "$tmp/bin/terraform" "$tmp/bin/aws" "$tmp/bin/curl"
+chmod +x "$tmp/bin/terraform" "$tmp/bin/aws" "$tmp/bin/npm"
 export PATH="$tmp/bin:$PATH"
 export PROD_ENV_FILE="$tmp/no-env"
 export TERRAFORM_LOG="$tmp/terraform.log"
 export AWS_LOG="$tmp/aws.log"
-export CURL_LOG="$tmp/curl.log"
-export CURL_STATE_FILE="$tmp/curl-count"
-export CURL_POST_FILE="$tmp/curl-post-payload"
+export NPM_LOG="$tmp/npm.log"
 export TF_BACKEND_BUCKET=app-state-bucket
 export TF_BACKEND_KEY=sample/production.tfstate
 export TF_BACKEND_REGION=us-east-1
 export TF_VAR_REGION=us-east-1
 export LIVE_TEST_ATTEMPTS=2
 export LIVE_TEST_DELAY_SECONDS=0
-export CURL_FAIL_ATTEMPTS=1
 
 assert_contains() {
   [[ $1 == *"$2"* ]] || { printf 'Expected to find: %s\nIn: %s\n' "$2" "$1" >&2; exit 1; }
@@ -182,44 +138,31 @@ expect_failure() {
   }
 }
 
-unset DEPLOYMENT
+export DEPLOYMENT=production
 : > "$TERRAFORM_LOG"
 : > "$AWS_LOG"
-: > "$CURL_LOG"
-rm -f "$CURL_STATE_FILE"
+: > "$NPM_LOG"
 (cd "$tmp/elsewhere" && "$root/scripts/test-live.sh") >"$tmp/output.log"
 output=$(<"$tmp/output.log")
 assert_contains "$output" 'All live environment checks passed'
 assert_contains "$(<"$TERRAFORM_LOG")" "TF_DATA_DIR=$root/.terraform/production terraform <init> <-input=false> <-backend-config=bucket=app-state-bucket> <-backend-config=key=sample/production.tfstate> <-backend-config=region=us-east-1>"
 assert_contains "$(<"$TERRAFORM_LOG")" 'terraform <output> <-raw> <aws_account_id>'
 assert_contains "$(<"$AWS_LOG")" '<--region> <us-east-1>'
-[[ $(wc -l < "$CURL_LOG" | tr -d ' ') == 4 ]] || { printf 'Expected two readiness GETs, one POST, and one result GET\n' >&2; exit 1; }
-assert_contains "$(<"$CURL_LOG")" 'curl <GET> <https://api.example.com/events?after='
-assert_contains "$(<"$CURL_LOG")" 'curl <POST> <https://api.example.com/events> <[{"message":"live-test-'
+[[ $(wc -l < "$NPM_LOG" | tr -d ' ') == 1 ]] || { printf 'Expected the Node live suite to run once\n' >&2; exit 1; }
+assert_contains "$(<"$NPM_LOG")" "npm <--prefix> <$root/modules/web_api> <run> <test:live>"
+assert_contains "$(<"$NPM_LOG")" '[LIVE_TEST_API_URL=https://api.example.com] [LIVE_TEST_ATTEMPTS=2] [LIVE_TEST_DELAY_SECONDS=0]'
 
 export DEPLOYMENT=staging
 : > "$TERRAFORM_LOG"
 (cd "$tmp/elsewhere" && "$root/scripts/test-live.sh") >"$tmp/output.log"
 assert_contains "$(<"$TERRAFORM_LOG")" "TF_DATA_DIR=$root/.terraform/staging terraform <init>"
-unset DEPLOYMENT
+export DEPLOYMENT=production
 
-export LIVE_TEST_API_URL=api.example.com
-export LIVE_TEST_ATTEMPTS=1
-export CURL_FAIL_ATTEMPTS=0
-unset CURL_STATUS CURL_BODY
-export CURL_EXIT=7
-expect_failure 1 "$root/modules/web_api/test-live.sh"
-assert_contains "$(<"$tmp/output.log")" 'curl exit: 7'
-unset CURL_EXIT
-export CURL_STATUS=503
-export CURL_BODY='not ready'
-expect_failure 1 "$root/modules/web_api/test-live.sh"
-assert_contains "$(<"$tmp/output.log")" 'last HTTP status: 503'
-export CURL_STATUS=200
-export CURL_BODY='Wrong response'
-expect_failure 1 "$root/modules/web_api/test-live.sh"
-assert_contains "$(<"$tmp/output.log")" 'Web API live check failed'
-unset CURL_STATUS CURL_BODY
+export LIVE_TEST_API_URL=https://api.example.com
+: > "$NPM_LOG"
+"$root/modules/web_api/test-live.sh"
+assert_contains "$(<"$NPM_LOG")" '<run> <test:live> [LIVE_TEST_API_URL=https://api.example.com]'
+unset LIVE_TEST_API_URL
 
 export MISSING_OUTPUT=aws_region
 : > "$TERRAFORM_LOG"
@@ -228,6 +171,13 @@ expect_failure 1 "$root/scripts/test-live.sh"
 assert_contains "$(<"$tmp/output.log")" 'Required Terraform output "aws_region" is unavailable'
 assert_not_contains "$(<"$AWS_LOG")" 'describe-vpcs'
 unset MISSING_OUTPUT
+
+export API_URL='api.example.com/path'
+: > "$NPM_LOG"
+expect_failure 1 "$root/scripts/test-live.sh"
+assert_contains "$(<"$tmp/output.log")" 'Invalid API hostname in Terraform output'
+[[ ! -s $NPM_LOG ]] || { printf 'Node live suite ran for an invalid API hostname\n' >&2; exit 1; }
+unset API_URL
 
 export MISSING_OUTPUT=api_url
 expect_failure 1 "$root/scripts/test-live.sh"
@@ -251,7 +201,7 @@ export DEPLOYMENT=invalid/name
 expect_failure 1 "$root/scripts/test-live.sh"
 assert_contains "$(<"$tmp/output.log")" 'Invalid deployment name'
 [[ ! -s $TERRAFORM_LOG ]] || { printf 'Terraform ran for an invalid deployment\n' >&2; exit 1; }
-unset DEPLOYMENT
+export DEPLOYMENT=production
 
 export TERRAFORM_FAIL_ON=init
 export TERRAFORM_FAIL_STATUS=27
@@ -264,14 +214,12 @@ expect_failure 1 "$root/scripts/test-live.sh"
 assert_contains "$(<"$tmp/output.log")" 'Unable to verify the current AWS account'
 unset AWS_FAIL_ON
 
-export CURL_STATUS=503
-export CURL_BODY='not ready'
-export LIVE_TEST_ATTEMPTS=1
+export DEPLOYMENT=staging
+export NPM_EXIT=29
 expect_failure 1 "$root/scripts/test-live.sh"
 output=$(<"$tmp/output.log")
-assert_contains "$output" 'last HTTP status: 503'
-assert_contains "$output" 'web_api live check failed (exit 1)'
+assert_contains "$output" 'web_api live check failed (exit 29)'
 assert_contains "$output" 'Live environment checks failed'
-unset CURL_STATUS CURL_BODY
+unset DEPLOYMENT NPM_EXIT
 
 printf 'test-live tests passed\n'
