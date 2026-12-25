@@ -27,7 +27,7 @@ jobs:
       id-token: write
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
-      AWS_LIVE_TEST_ROLE_ARN: ${{ vars.AWS_LIVE_TEST_ROLE_ARN }}
+      AWS_LIVE_TEST_ROLE_ARN: ${{ secrets.AWS_LIVE_TEST_ROLE_ARN }}
       DEPLOYMENT: ${{ vars.DEPLOYMENT || inputs.environment }}
       TF_BACKEND_BUCKET: ${{ secrets.TF_BACKEND_BUCKET }}
       TF_BACKEND_KEY: ${{ secrets.TF_BACKEND_KEY }}
@@ -47,14 +47,14 @@ jobs:
       - name: Validate live-test configuration
         run: |
           : "${AWS_REGION:?Configure the AWS_REGION environment variable}"
-          : "${AWS_LIVE_TEST_ROLE_ARN:?Configure the AWS_LIVE_TEST_ROLE_ARN environment variable}"
+          : "${AWS_LIVE_TEST_ROLE_ARN:?Configure the AWS_LIVE_TEST_ROLE_ARN environment secret}"
           : "${DEPLOYMENT:?Configure DEPLOYMENT or use the GitHub environment name}"
           : "${TF_BACKEND_BUCKET:?Configure the TF_BACKEND_BUCKET environment secret}"
           : "${TF_BACKEND_KEY:?Configure the TF_BACKEND_KEY environment secret}"
           : "${TF_BACKEND_REGION:?Configure TF_BACKEND_REGION or AWS_REGION}"
       - uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
-          role-to-assume: ${{ vars.AWS_LIVE_TEST_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_LIVE_TEST_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: LiveAPI-${{ github.run_id }}
       - name: Run deployed API checks

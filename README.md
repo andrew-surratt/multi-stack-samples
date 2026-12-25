@@ -155,9 +155,30 @@ The suite checks event readiness and the event POST/GET round trip, then creates
 
 ### GitHub Actions live checks
 
-`.github/workflows/live-api-tests.yml` supports manual dispatch with a selected GitHub Environment and reusable invocation. `.github/workflows/main.yml` calls it after the production deployment succeeds. Configure each GitHub Environment with these values:
+The production deployment jobs use the GitHub Environment named `production`. The live-check workflow can also be started manually with another GitHub Environment, or is called with `production` after deployment. Configure variables and secrets under **Settings → Environments → `production`** (or the selected Environment).
 
-- Variables: `AWS_REGION`, `AWS_LIVE_TEST_ROLE_ARN`; optionally `DEPLOYMENT` when the Terraform deployment name differs from the GitHub Environment name, `TF_BACKEND_REGION` when the state bucket is in a different region, and `LIVE_TEST_ATTEMPTS`/`LIVE_TEST_DELAY_SECONDS` to override retry defaults.
-- Secrets: `TF_BACKEND_BUCKET` and `TF_BACKEND_KEY` for that deployment's application Terraform state.
+Add these as **variables** to the `production` GitHub Environment. The deployment jobs select this Environment before reading its variables:
 
-The role in `AWS_LIVE_TEST_ROLE_ARN` must trust this repository's GitHub OIDC identity and allow the runner to read the configured state bucket and object (`s3:ListBucket`, `s3:GetBucketLocation`, and `s3:GetObject`). The workflow grants only repository read and OIDC-token permissions; the AWS role should not allow state writes, infrastructure changes, or apply/destroy operations. The runner verifies identity with `sts:GetCallerIdentity` and uses the selected environment's configured region. Hosted runner reachability may still be blocked by CloudFront geographic restrictions.
+| Production Environment variable | Purpose |
+| --- | --- |
+| `AWS_REGION` | AWS region for the application; also used as the Terraform backend region by the deployment workflow. |
+| `APPLICATION_NAME` | Terraform application/resource name. |
+| `DOMAIN` | Application domain name. |
+| `ECR_REPO_NAME` | Unique suffix used for the API and SQS consumer ECR repositories. |
+| `ENABLE_EPHEMERAL` | Terraform boolean; set to `true` to create ephemeral application resources or `false` to omit them. |
+
+Add these as **secrets** to the `production` GitHub Environment. For a manually selected live-test Environment other than `production`, configure its matching role secret there too:
+
+| Production Environment secret | Purpose |
+| --- | --- |
+| `OWNER` | Terraform resource owner value. |
+| `TF_BACKEND_BUCKET` | S3 bucket containing the application's Terraform state. |
+| `TF_BACKEND_KEY` | S3 object key for the application's Terraform state. |
+| `AWS_ECR_PUSH_ROLE_ARN` | OIDC role used to publish the container images to ECR. |
+| `AWS_PLAN_ROLE_ARN` | OIDC role used to create the Terraform plan. |
+| `AWS_DEPLOY_ROLE_ARN` | OIDC role used to apply the Terraform plan. |
+| `AWS_LIVE_TEST_ROLE_ARN` | OIDC role used by the live API checks. |
+
+For a manually selected live-test Environment other than `production`, configure its `AWS_LIVE_TEST_ROLE_ARN` secret and `TF_BACKEND_BUCKET`/`TF_BACKEND_KEY` secrets for that deployment. Add `AWS_REGION` there if the live check should use a different region. These live-test Environment variables are optional because the workflow has defaults: `DEPLOYMENT` defaults to the selected Environment name, `TF_BACKEND_REGION` defaults to `AWS_REGION`, `LIVE_TEST_ATTEMPTS` defaults to `12`, and `LIVE_TEST_DELAY_SECONDS` defaults to `5`. Set the first two only when the Terraform deployment name or backend region differs; set the retry values only to override the defaults.
+
+Each AWS role ARN must trust this repository's GitHub OIDC identity. The live-test role should allow only identity verification and state reads (`sts:GetCallerIdentity`, `s3:ListBucket`, `s3:GetBucketLocation`, and `s3:GetObject`); it must not allow state writes or infrastructure changes. The workflow grants repository read and OIDC-token permissions. Hosted runner reachability may still be blocked by CloudFront geographic restrictions.
