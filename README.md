@@ -1,6 +1,14 @@
 # Multi Stack Samples
 Samples of multiple application stacks, with varying design patterns organized into modules. Mostly created as a personal curiosity to compare designs, using a streamlined setup and teardown method.
 
+## Project highlights
+
+- **Infrastructure as code:** Modular Terraform provisions the network, data stores, and application workloads, with an `ENABLE_EPHEMERAL` option for the application stack.
+- **Private workloads:** The API, database bootstrap task, and PostgreSQL RDS run in private subnets; the ALB is internal, tasks have no public IPs, and VPC endpoints provide AWS service connectivity without NAT.
+- **Managed Terraform state:** Application and bootstrap-resource state uses S3 with versioning, server-side encryption, public access blocked, and native state locking.
+- **CI/CD:** GitHub Actions uses OIDC for AWS access, builds and publishes container images, plans and deploys infrastructure, and runs live API checks after deployment. Pull requests also build the API.
+- **Mixed AWS workloads:** A NestJS API and scheduled EventBridge-to-SNS-to-SQS container Lambda share DynamoDB event storage; the API also uses PostgreSQL with IAM database authentication.
+
 ## Repository layout
 
 - The Terraform root configures the AWS network and the web API in `main.tf` and `modules/`.
@@ -10,37 +18,9 @@ Samples of multiple application stacks, with varying design patterns organized i
 - `modules/dynamodb/` provides the shared DynamoDB events table used by both workloads.
 - `scripts/` contains Terraform lifecycle, image publishing, and live-test scripts.
 
-## Shared DynamoDB events table
+## Workload documentation
 
-The application root creates one on-demand DynamoDB table named `events` through `modules/dynamodb/`. Its string partition key is `type` and its string sort key is `id`; every item must provide both. The `web_api` ECS task and `sqs_consumer` Lambda both receive the table name through `EVENTS_TABLE_NAME`. The API role can query and write the table; the Lambda role can only write items. Neither role permits DynamoDB scans.
-
-The module also supports an optional sort key and DynamoDB streams for other callers; it outputs the table name, ID, ARN, and stream metadata.
-
-## Private PostgreSQL IAM authentication
-
-When `ENABLE_EPHEMERAL=true`, the application root also provisions a private PostgreSQL RDS instance in the network module's private subnets. Public access is disabled and IAM database authentication is enabled. PostgreSQL ingress is limited to the `web_api` task security group and a dedicated bootstrap-task security group.
-
-After RDS is available, Terraform runs a one-off Fargate task using the same API image as the deployment. It uses the managed master secret only to create the configured PostgreSQL login, grant it `rds_iam`, and grant `CONNECT`, `USAGE`, and `CREATE` on the application database schema. The bootstrap task then uses its task role's narrowly scoped `rds-db:connect` permission to apply the Drizzle migrations. Terraform waits for successful migration completion before creating the `web_api` service; a failed bootstrap or migration fails the apply.
-
-The bootstrap task runs in a private subnet without a public IP. The network module creates VPC endpoints for ECR, S3, CloudWatch Logs, and Secrets Manager before the task runs, so it can pull the API image, write logs, and retrieve the RDS-managed master secret without a NAT gateway. It has no inbound security-group rules; its security group is allowed to connect to the private RDS instance. Its execution role can pull the API image from its specific ECR repository, read only the RDS-managed master secret, and write to its short-retention CloudWatch log group; the separate task role can only connect to the configured PostgreSQL login. The master secret is injected into the bootstrap container only and is never provided to `web_api`.
-
-The Terraform apply identity needs `ecs:RunTask`, `ecs:DescribeTasks`, and `iam:PassRole` for both bootstrap task roles. The `web_api` task receives only non-secret `DATABASE_HOST`, `DATABASE_PORT`, `DATABASE_NAME`, and `DATABASE_USERNAME` settings; its role can connect only as that PostgreSQL login and the application generates fresh IAM tokens for new connections with TLS certificate verification enabled. Event writes and reads remain on the shared DynamoDB table.
-
-The database settings use `DATABASE_NAME` and `DATABASE_IAM_USERNAME` (defaults: `application` and `web_api`).
-
-## Events API
-
-The web API accepts messages at `POST /events` as a JSON array, for example `[ {"message": "hello"} ]`. Each message is stored in the shared DynamoDB table as a `web_api` item with a UUIDv7 `id` and the supplied `message`.
-
-`GET /events?after=<epoch-milliseconds>` returns up to 10 table items, including `web_api` and SQS consumer events, whose UUIDv7 timestamp is strictly later than the supplied millisecond timestamp. Results are returned in chronological order as `{ "items": [...], "nextCursor": "..." }`; `nextCursor` is `null` when the results are complete. To continue, pass that opaque cursor as `cursor` while keeping the same `after` value, for example `GET /events?after=1700000000000&cursor=<nextCursor>`. Each DynamoDB query is limited to 10 items.
-
-## Documents API
-
-Documents use PostgreSQL through Drizzle and RDS IAM authentication. `POST /documents` accepts `{ "markdown": "..." }`; raw HTML and links with unsafe URL schemes are removed before the Markdown source is stored. The API supports `GET /documents`, `GET /documents/:id`, `PUT /documents/:id` with a replacement Markdown body, and `DELETE /documents/:id` (returns `204` on success). IDs are UUIDs; missing documents return `404`.
-
-The schema is in `modules/web_api/src/database/schema.ts`; create a migration with `npm run db:generate` from `modules/web_api`. The one-off database bootstrap runs `npm run db:bootstrap` followed by `npm run db:migrate` against the API image, before ECS can start API tasks.
-
-Interactive API documentation is available at `/api`, with the OpenAPI JSON document at `/api-json`.
+See the [Web API module README](modules/web_api/README.md) for API behavior, configuration, local development, and tests. See the [SQS consumer module README](modules/sqs_consumer/README.md) for its event flow, Terraform module usage, and local development.
 
 ## Prerequisites
 
@@ -177,27 +157,3 @@ The suite checks event readiness and the event POST/GET round trip, then creates
 - Secrets: `TF_BACKEND_BUCKET` and `TF_BACKEND_KEY` for that deployment's application Terraform state.
 
 The role in `AWS_LIVE_TEST_ROLE_ARN` must trust this repository's GitHub OIDC identity and allow the runner to read the configured state bucket and object (`s3:ListBucket`, `s3:GetBucketLocation`, and `s3:GetObject`). The workflow grants only repository read and OIDC-token permissions; the AWS role should not allow state writes, infrastructure changes, or apply/destroy operations. The runner verifies identity with `sts:GetCallerIdentity` and uses the selected environment's configured region. Hosted runner reachability may still be blocked by CloudFront geographic restrictions.
-
-## Local API development
-
-From the API directory, install dependencies, start the development server, or run its tests:
-
-```bash
-cd modules/web_api
-npm ci
-npm run start:dev
-npm test
-npm run test:e2e
-```
-
-The pull-request workflow currently installs dependencies and builds this API with Node.js 20; it does not run Terraform.
-
-## Local SQS consumer development
-
-From the SQS consumer directory, install its dependencies or run the unit tests with `just`:
-
-```bash
-cd modules/sqs_consumer
-just install
-just test
-```
