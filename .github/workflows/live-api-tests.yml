@@ -36,13 +36,13 @@ jobs:
       LIVE_TEST_ATTEMPTS: ${{ vars.LIVE_TEST_ATTEMPTS || '12' }}
       LIVE_TEST_DELAY_SECONDS: ${{ vars.LIVE_TEST_DELAY_SECONDS || '5' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
-          node-version: 20.x
-      - uses: hashicorp/setup-terraform@v3
+          node-version: 26.x
+      - uses: hashicorp/setup-terraform@v4.0.1
         with:
-          terraform_version: 1.15.8
+          terraform_version: 1.17.3
           terraform_wrapper: false
       - name: Validate live-test configuration
         run: |
@@ -52,7 +52,7 @@ jobs:
           : "${TF_BACKEND_BUCKET:?Configure the TF_BACKEND_BUCKET environment secret}"
           : "${TF_BACKEND_KEY:?Configure the TF_BACKEND_KEY environment secret}"
           : "${TF_BACKEND_REGION:?Configure TF_BACKEND_REGION or AWS_REGION}"
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_LIVE_TEST_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}

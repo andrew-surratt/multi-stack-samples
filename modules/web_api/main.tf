@@ -135,12 +135,14 @@ resource "aws_lb_listener_rule" "web_api" {
 
 module "ecs_service" {
   source  = "terraform-aws-modules/ecs/aws//modules/service"
-  version = "~> 6.10.0"
+  version = "~> 7.9.0"
 
   depends_on = [aws_lb_listener_rule.web_api]
 
   name        = "web_api"
   cluster_arn = var.ecs_cluster_arn
+
+  disable_v7_default_name_description = true
 
   cpu                      = 256
   memory                   = 512

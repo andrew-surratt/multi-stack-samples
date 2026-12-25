@@ -37,7 +37,7 @@ jobs:
           - name: sqs-handler
             context: ./modules/sqs_consumer
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
       - name: Validate ECR publishing configuration
         env:
           AWS_REGION: ${{ vars.AWS_REGION }}
@@ -47,17 +47,17 @@ jobs:
           : "${AWS_REGION:?AWS_REGION is required}"
           : "${ECR_REPO_NAME:?ECR_REPO_NAME is required}"
           : "${AWS_ECR_PUSH_ROLE_ARN:?AWS_ECR_PUSH_ROLE_ARN is required}"
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_ECR_PUSH_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
       - id: ecr
-        uses: aws-actions/amazon-ecr-login@v2
+        uses: aws-actions/amazon-ecr-login@v2.1.7
         with:
           mask-password: true
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@v4.4.1
       - id: build
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@v7.4.0
         with:
           context: ${{ matrix.context }}
           platforms: linux/amd64
@@ -78,12 +78,12 @@ jobs:
     outputs:
       status: ${{ steps.plan.outputs.status }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@v7.0.1
+      - uses: hashicorp/setup-terraform@v4.0.1
         with:
-          terraform_version: 1.15.8
+          terraform_version: 1.17.3
           terraform_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
           aws-region: us-east-1
@@ -98,7 +98,7 @@ jobs:
           scripts/plan-terraform.sh "$RUNNER_TEMP/production.tfplan" || status=$?
           if [[ "$status" != 0 && "$status" != 2 ]]; then exit "$status"; fi
           echo "status=$status" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7.0.2
         with:
           name: production-plan
           path: ${{ runner.temp }}/production.tfplan
@@ -110,16 +110,16 @@ jobs:
     runs-on: ubuntu-24.04
     environment: production
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@v7.0.1
+      - uses: hashicorp/setup-terraform@v4.0.1
         with:
-          terraform_version: 1.15.8
+          terraform_version: 1.17.3
           terraform_wrapper: false
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6.3.3
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8.0.2
         with:
           name: production-plan
           path: ${{ runner.temp }}

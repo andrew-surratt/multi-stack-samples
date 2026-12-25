@@ -1,6 +1,6 @@
 module "dynamodb_table" {
   source  = "terraform-aws-modules/dynamodb-table/aws"
-  version = "~> 5.5.0"
+  version = "~> 5.5.3"
 
   name         = var.table_name
   billing_mode = "PAY_PER_REQUEST"

@@ -9,7 +9,7 @@ This repository contains AWS infrastructure and two application workloads, organ
 - Root Terraform files (`main.tf`, `provider.tf`, `variable.tf`, and `outputs.tf`) compose the application infrastructure.
 - `modules/` contains reusable infrastructure modules, state/bootstrap modules, and workload build contexts.
 - `modules/web_api/` is the NestJS/TypeScript API. Its feature code is under `src/documents/` and `src/events/`; PostgreSQL access and schema live under `src/database/`. See its README for configuration, endpoint, and test details.
-- `modules/sqs_consumer/` is a Python 3.11 Lambda image, with dependencies managed by `uv` and local tasks in its `justfile`. See its README for local development and module use.
+- `modules/sqs_consumer/` is a Python 3.15 Lambda image, with dependencies managed by `uv` and local tasks in its `justfile`. See its README for local development and module use.
 - `scripts/` contains Terraform lifecycle, image publishing, unit-test, and live-test runners. `tests/` contains shell-level regression tests for selected scripts and infrastructure behaviors.
 - `example.env` documents deployment variables. Copy it to a private environment file for local use; do not commit secrets or generated Terraform state/plan files.
 

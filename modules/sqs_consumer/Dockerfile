@@ -1,7 +1,7 @@
-FROM ghcr.io/astral-sh/uv:0.11.29 AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0 AS uv
 
 # Use AWS Lambda Python base image
-FROM public.ecr.aws/lambda/python:3.11
+FROM public.ecr.aws/lambda/python:3.15
 
 COPY --from=uv /uv /uvx /bin/
 

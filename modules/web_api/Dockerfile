@@ -1,5 +1,5 @@
 # Use the official Node.js image as the base image
-FROM node:25
+FROM node:26.15.1
 
 # Set the working directory inside the container
 WORKDIR /usr/src/app
@@ -14,7 +14,7 @@ ENV RDS_CA_BUNDLE_PATH=/usr/src/app/rds-ca-bundle.pem
 COPY package*.json ./
 
 # Install the application dependencies
-RUN npm install
+RUN npm ci
 
 # Copy the rest of the application files
 COPY . .

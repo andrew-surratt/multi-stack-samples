@@ -7,7 +7,7 @@ data "aws_acm_certificate" "acm_certificate" {
 
 module "alb" {
   source  = "terraform-aws-modules/alb/aws"
-  version = "~> 10.4.0"
+  version = "~> 10.5.1"
 
   name                       = "web-api-${var.application_name}-${var.environment}"
   load_balancer_type         = "application"

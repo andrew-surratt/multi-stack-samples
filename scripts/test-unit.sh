@@ -12,12 +12,12 @@ if ! command -v uv >/dev/null 2>&1; then
     if ! python3 -m pip --version >/dev/null 2>&1; then
         python3 -m ensurepip --upgrade --user
     fi
-    python3 -m pip install --user uv
+    python3 -m pip install --user "uv==0.14.0"
     export PATH="$(python3 -m site --user-base)/bin:$PATH"
 fi
 
 if ! command -v just >/dev/null 2>&1; then
-    uv tool install rust-just
+    uv tool install "rust-just==1.59.0"
     export PATH="$(uv tool dir --bin):$PATH"
 fi
 

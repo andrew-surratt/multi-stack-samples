@@ -8,11 +8,14 @@ resource "aws_iam_service_linked_role" "ecs" {
 
 module "cluster" {
   source  = "terraform-aws-modules/ecs/aws//modules/cluster"
-  version = "~> 6.10.0"
+  version = "~> 7.9.0"
 
   depends_on = [aws_iam_service_linked_role.ecs]
 
   name = local.cluster_name
+
+  cluster_capacity_providers          = ["FARGATE", "FARGATE_SPOT"]
+  disable_v7_default_name_description = true
 
   default_capacity_provider_strategy = {
     FARGATE = {

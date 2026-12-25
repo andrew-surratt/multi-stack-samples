@@ -23,7 +23,7 @@ All six arguments are required. The module exports `sqs_queue_url`, `sqs_dead_le
 
 ## Local development
 
-From this directory, install dependencies and run the unit tests with `just`:
+Local tests use Python 3.15 with `uv` 0.14.0 and `just` 1.59.0. From this directory, install dependencies and run the unit tests with `just`:
 
 ```bash
 just install

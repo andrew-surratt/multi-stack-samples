@@ -24,12 +24,12 @@ See the [Web API module README](modules/web_api/README.md) for API behavior, con
 
 ## Prerequisites
 
-- Terraform `~> 1.15.8` and AWS CLI for infrastructure and live checks.
+- Terraform `~> 1.17.3` and AWS CLI for infrastructure and live checks.
 - AWS credentials with access to the configured Terraform state backend and permission to call `sts:GetCallerIdentity`. The live runner does not apply or destroy infrastructure.
-- Node.js 20 and npm for local API development and live checks.
+- Node.js 26 and npm for local API development and live checks.
 - Docker with Buildx, ECR push permissions, and SSM parameter write access to publish both images and record their tags.
 
-The repository-wide unit-test runner requires Python 3 and installs `uv` and `just` automatically when they are not already available. The API test suites also require Node.js and npm.
+The repository-wide unit-test runner requires Python 3 and installs `uv` 0.14.0 and `just` 1.59.0 when they are not already available. The SQS consumer tests use Python 3.15, which `uv` downloads as a managed interpreter if needed.
 
 ## Configure
 
@@ -133,7 +133,7 @@ To initialize without planning, run `bash ./scripts/init-terraform.sh`. To destr
 
 ## Live check
 
-Run the deployed API check with Node.js 20, npm, Terraform, and AWS CLI credentials configured:
+Run the deployed API check with Node.js 26, npm, Terraform, and AWS CLI credentials configured:
 
 ```bash
 bash ./scripts/test-live.sh
