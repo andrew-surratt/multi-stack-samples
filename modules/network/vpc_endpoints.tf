@@ -26,6 +26,18 @@ resource "aws_vpc_endpoint" "s3" {
   }
 }
 
+resource "aws_vpc_endpoint" "dynamodb" {
+  count             = var.create_vpc_endpoints ? 1 : 0
+  vpc_id            = module.vpc.vpc_id
+  service_name      = "com.amazonaws.${var.region}.dynamodb"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = module.vpc.private_route_table_ids
+
+  tags = {
+    Name = "dynamodb-${var.application_name}-${var.environment}"
+  }
+}
+
 resource "aws_vpc_endpoint" "ecr_dkr" {
   count               = var.create_vpc_endpoints ? 1 : 0
   vpc_id              = module.vpc.vpc_id
