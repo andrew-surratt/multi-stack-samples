@@ -20,7 +20,9 @@ function hasUnsafeProtocol(destination: string): boolean {
     decoded = next;
   }
 
-  const normalized = decoded.replace(/[\u0000-\u0020]+/g, '');
+  const normalized = [...decoded]
+    .filter((character) => character.charCodeAt(0) > 0x20)
+    .join('');
   const protocol = /^([a-z][a-z\d+.-]*):/i.exec(normalized)?.[1];
   return protocol ? !safeProtocols.has(protocol.toLowerCase()) : false;
 }

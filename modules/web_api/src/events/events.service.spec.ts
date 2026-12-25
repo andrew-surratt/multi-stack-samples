@@ -9,11 +9,11 @@ import { version } from 'uuid';
 import { EventsService, uuidV7LowerBound } from './events.service';
 
 describe('EventsService', () => {
-  let send: jest.Mock;
+  let send: jest.Mock<Promise<unknown>, [PutCommand | QueryCommand]>;
   let eventsService: EventsService;
 
   beforeEach(() => {
-    send = jest.fn();
+    send = jest.fn<Promise<unknown>, [PutCommand | QueryCommand]>();
     eventsService = new EventsService(
       { send } as unknown as DynamoDBDocumentClient,
       new ConfigService({ EVENTS_TABLE_NAME: 'events' }),
@@ -34,14 +34,11 @@ describe('EventsService', () => {
       expect(item.type).toBe('web_api');
       expect(version(item.id)).toBe(7);
     }
-    expect(send.mock.calls.map(([command]) => command)).toEqual([
-      expect.any(PutCommand),
-      expect.any(PutCommand),
-    ]);
-    expect(send.mock.calls.map(([command]) => command.input.Item)).toEqual(
-      result,
-    );
-    expect(send.mock.calls[0][0].input.TableName).toBe('events');
+    const commands = send.mock.calls.map(([command]) => command);
+    expect(commands).toEqual([expect.any(PutCommand), expect.any(PutCommand)]);
+    const putCommands = commands.map((command) => command as PutCommand);
+    expect(putCommands.map(({ input }) => input.Item)).toEqual(result);
+    expect(putCommands[0].input.TableName).toBe('events');
   });
 
   it('queries at most ten events in chronological order and returns a cursor', async () => {
@@ -94,11 +91,14 @@ describe('EventsService', () => {
     expect(secondPage.items).toEqual([webApiEvents[5]]);
     expect(secondPage.nextCursor).toBeNull();
     expect(send).toHaveBeenCalledTimes(4);
-    expect(send.mock.calls[2][0].input.ExclusiveStartKey).toEqual({
+    const queryCommands = send.mock.calls.map(
+      ([command]) => command as QueryCommand,
+    );
+    expect(queryCommands[2].input.ExclusiveStartKey).toEqual({
       type: 'web_api',
       id: webApiEvents[4].id,
     });
-    expect(send.mock.calls[3][0].input.ExclusiveStartKey).toEqual({
+    expect(queryCommands[3].input.ExclusiveStartKey).toEqual({
       type: 'sqs_consumer',
       id: sqsEvents[4].id,
     });

@@ -32,9 +32,12 @@ def resource(service_name):
     return types.SimpleNamespace(Table=table_factory)
 
 
-with patch.dict(os.environ, {"EVENTS_TABLE_NAME": "events"}), patch.dict(
-    sys.modules,
-    {"boto3": types.SimpleNamespace(resource=resource)},
+with (
+    patch.dict(os.environ, {"EVENTS_TABLE_NAME": "events"}),
+    patch.dict(
+        sys.modules,
+        {"boto3": types.SimpleNamespace(resource=resource)},
+    ),
 ):
     import index
 

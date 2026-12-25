@@ -11,6 +11,15 @@ import {
 import { DocumentsService } from './../src/documents/documents.service';
 import { setupOpenApi } from './../src/openapi';
 
+interface OpenApiResponseBody {
+  info: { title: string };
+  paths: {
+    '/events': { post: unknown; get: { parameters: unknown[] } };
+    '/documents': { post: unknown };
+    '/documents/{id}': { delete: unknown };
+  };
+}
+
 describe('AppController (e2e)', () => {
   let app: INestApplication<App>;
   let eventsService: { create: jest.Mock; listAfter: jest.Mock };
@@ -222,11 +231,12 @@ describe('AppController (e2e)', () => {
       .get('/api-json')
       .expect(200)
       .expect((response) => {
-        expect(response.body.info.title).toBe('Events and Documents API');
-        expect(response.body.paths['/events'].post).toBeDefined();
-        expect(response.body.paths['/documents'].post).toBeDefined();
-        expect(response.body.paths['/documents/{id}'].delete).toBeDefined();
-        expect(response.body.paths['/events'].get.parameters).toEqual(
+        const body = response.body as OpenApiResponseBody;
+        expect(body.info.title).toBe('Events and Documents API');
+        expect(body.paths['/events'].post).toBeDefined();
+        expect(body.paths['/documents'].post).toBeDefined();
+        expect(body.paths['/documents/{id}'].delete).toBeDefined();
+        expect(body.paths['/events'].get.parameters).toEqual(
           expect.arrayContaining([
             expect.objectContaining({
               name: 'after',

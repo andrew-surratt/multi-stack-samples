@@ -63,10 +63,11 @@ describe('DocumentsService', () => {
       documentsService.update(document.id, { markdown: 'Updated' }),
     ).resolves.toEqual(document);
 
-    expect(database.set).toHaveBeenCalledWith({
-      markdown: 'Updated',
-      updatedAt: expect.any(Date),
-    });
+    const [updatedValues] = database.set.mock.calls[0] as [
+      { markdown: string; updatedAt: Date },
+    ];
+    expect(updatedValues.markdown).toBe('Updated');
+    expect(updatedValues.updatedAt).toBeInstanceOf(Date);
   });
 
   it('deletes an existing document', async () => {

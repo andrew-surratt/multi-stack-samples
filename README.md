@@ -16,7 +16,7 @@ Samples of multiple application stacks, with varying design patterns organized i
 - `modules/web_api/` and `modules/sqs_consumer/` contain the application image build contexts.
 - The SQS consumer dependencies are managed by `uv` in `modules/sqs_consumer/pyproject.toml` and `uv.lock`, and installed in its Lambda image at build time. Its `justfile` provides local dependency-install and test tasks.
 - `modules/dynamodb/` provides the shared DynamoDB events table used by both workloads.
-- `scripts/` contains Terraform lifecycle, image publishing, and live-test scripts.
+- `scripts/` contains Terraform lifecycle, image publishing, live-test, and repository-wide lint/format scripts.
 
 ## Workload documentation
 
@@ -30,6 +30,10 @@ See the [Web API module README](modules/web_api/README.md) for API behavior, con
 - Docker with Buildx, ECR push permissions, and SSM parameter write access to publish both images and record their tags.
 
 The repository-wide unit-test runner requires Python 3 and installs `uv` 0.14.0 and `just` 1.59.0 when they are not already available. The SQS consumer tests use Python 3.15, which `uv` downloads as a managed interpreter if needed.
+
+## Lint and format
+
+Run `bash ./scripts/lint-format.sh` to format Terraform, TypeScript, and Python modules and lint the application code. It requires Terraform, npm with the `modules/web_api/` dependencies installed, and `uv`; Ruff is run through `uv` at a pinned version. Terraform validation initializes each Terraform root with the backend disabled, so it does not access AWS state.
 
 ## Configure
 

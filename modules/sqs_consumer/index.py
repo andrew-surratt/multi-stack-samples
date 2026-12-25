@@ -14,6 +14,7 @@ if not EVENTS_TABLE_NAME:
 
 table = boto3.resource("dynamodb").Table(EVENTS_TABLE_NAME)
 
+
 def generate_uuid7():
     return str(uuid7())
 
@@ -21,7 +22,7 @@ def generate_uuid7():
 def handler(event, context):
     # Log the incoming SQS messages
     for record in event.get("Records", []):
-        logger.info({"MessageID": record['messageId'], "Body": record['body']})
+        logger.info({"MessageID": record["messageId"], "Body": record["body"]})
 
     table.put_item(Item={"type": "sqs_consumer", "id": generate_uuid7()})
 
