@@ -23,5 +23,12 @@ jobs:
           node-version: 26.x
           cache: 'npm'
           cache-dependency-path: './modules/web_api/package-lock.json'
+      - name: Use Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.15'
       - run: npm ci
       - run: npm run build --if-present
+      - name: Run unit tests
+        run: bash ./scripts/test-unit.sh
+        working-directory: .
