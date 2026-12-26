@@ -95,7 +95,7 @@ jobs:
           TF_BACKEND_KEY: ${{ secrets.TF_BACKEND_KEY }}
         run: |
           status=0
-          scripts/plan-terraform.sh "$RUNNER_TEMP/production.tfplan" || status=$?
+          bash ./scripts/plan-terraform.sh "$RUNNER_TEMP/production.tfplan" || status=$?
           if [[ "$status" != 0 && "$status" != 2 ]]; then exit "$status"; fi
           echo "status=$status" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7.0.2
@@ -138,7 +138,7 @@ jobs:
           TF_VAR_OWNER: ${{ secrets.OWNER }}
           TF_BACKEND_BUCKET: ${{ secrets.TF_BACKEND_BUCKET }}
           TF_BACKEND_KEY: ${{ secrets.TF_BACKEND_KEY }}
-        run: scripts/apply-terraform.sh "$RUNNER_TEMP/production.tfplan" "$PLAN_STATUS" --approved
+        run: bash ./scripts/apply-terraform.sh "$RUNNER_TEMP/production.tfplan" "$PLAN_STATUS" --approved
 
   live-api-tests:
     needs: deploy
