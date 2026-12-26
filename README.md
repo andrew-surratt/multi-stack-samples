@@ -127,6 +127,28 @@ flowchart LR
 
 The API hostname aliases to CloudFront, which reaches the internal ALB through a VPC origin; the API tasks, database bootstrap task, and RDS use private subnets. The network module creates VPC endpoints for S3, ECR, CloudWatch Logs, and Secrets Manager before the bootstrap task runs, so the task has no public IP or NAT dependency. When `ENABLE_EPHEMERAL=false`, the VPC and DynamoDB table remain, while the application services, VPC endpoints, and RDS are omitted. The database bootstrap task runs once before the API service and must complete successfully. The separate `bootstrap_state` state creates the remote S3 state bucket; `bootstrap_resources` creates the AWS Resource Group and ECR repositories.
 
+### Monthly cost estimate
+
+Approximate `us-east-1` On-Demand costs for the application root with `ENABLE_EPHEMERAL=true`, using the region in `example.env` and AWS prices checked on 2026-12-26. Infrastructure rates use the AWS Pricing API where available, and service pricing pages supply DynamoDB request rates and CloudFront allowances. Calculations use a 730-hour month; actual charges vary with region, month length, workload, and account eligibility.
+
+| Charge | Baseline usage | Monthly | High usage | Monthly |
+| --- | --- | ---: | --- | ---: |
+| RDS PostgreSQL | One `db.t4g.micro` for 730 hours (`$0.016/hour`) plus 20 GiB storage (`$0.115/GiB-month`, `gp2`) | $13.98 | Same instance and storage | $13.98 |
+| API on Fargate | One 0.25-vCPU / 0.5-GiB task for 730 hours | $9.01 | Two such tasks for 730 hours each | $18.02 |
+| Application Load Balancer | 730 hours (`$0.0225/hour`) plus 1 average LCU for 730 hours (`$0.008/LCU-hour`) | $22.27 | 730 hours plus 3 average LCUs for 730 hours | $33.95 |
+| Interface VPC endpoints | Four endpoints, each in one subnet/AZ, for 730 hours (`$0.01/endpoint-hour`) | $29.20 | Same four endpoints and hours | $29.20 |
+| CloudFront | 10,000 HTTPS requests and 10 GB US data out, within the published monthly free allowance | $0.00 | 20 million HTTPS requests and 2,000 GB US data out; after the first 10 million requests and 1,000 GB allowance: `10M × $0.000001 + 1,000 GB × $0.085` | $95.00 |
+| DynamoDB on-demand | 14,380 write units (4,380 scheduled plus 10,000 application writes) and 10,000 read units | $0.01 | 1,004,380 write units and 1,000,000 read units | $0.75 |
+| **Estimated subtotal** |  | **$74.47** |  | **$190.90 (~$191)** |
+
+The Fargate calculation is `(0.25 × $0.04048/vCPU-hour + 0.5 × $0.004445/GiB-hour) × 730` per task. The RDS module uses the AWS provider's `gp2` default because its `storage_type` is unset. DynamoDB is `PAY_PER_REQUEST`; the estimate uses `$0.625` per million write request units and `$0.125` per million read request units, with one unit per assumed write up to 1 KiB and one read unit per assumed read up to 4 KiB. CloudFront usage is US-only per the distribution's geo restriction. AWS's published pay-as-you-go allowance is 1 TB and 10 million requests per month; the remaining high-usage transfer is priced at `$0.085/GB` and HTTPS requests at `$0.000001/request`. The four interface endpoint prices exclude data processing, charged at `$0.01/GB`; the S3 and DynamoDB gateway endpoints have no hourly endpoint charge.
+
+The high-usage case assumes both API tasks run all month at On-Demand rates, even though the ECS capacity-provider strategy can use Fargate Spot; the ALB's average LCU count is an estimate, not inferred from request count. CloudFront flat-rate plans were considered: the `$15` Pro plan does not include private VPC origins, while the `$200` Business plan does and costs more than the modeled `$95` high-usage CloudFront pay-as-you-go charge, so neither is applied.
+
+This is a usage estimate, not a complete account bill. It excludes CloudWatch logs/metrics, Secrets Manager, ECR image storage, the separate bootstrap resources and S3 Terraform state bucket, Route 53 hosted-zone/domain charges, inter-AZ transfer, database backups/snapshots beyond included allowances, endpoint data processing, taxes, and the low-volume EventBridge/SNS/SQS/Lambda scheduled pipeline (the schedule produces about 4,380 events per 730-hour month). DynamoDB storage beyond its included allowance and any extra indexes or retries are also excluded. See [CloudFront pricing](https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/) and [DynamoDB On-Demand pricing](https://aws.amazon.com/dynamodb/pricing/on-demand/) for current allowances and rates.
+
+### Deploy Infrastructure
+
 ```bash
 plan_file="production-$(date +%Y%m%d%H%M%S).tfplan"; bash ./scripts/plan-terraform.sh "$plan_file"; bash ./scripts/apply-terraform.sh "$plan_file" "$?"
 ```
